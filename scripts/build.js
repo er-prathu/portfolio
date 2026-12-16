@@ -2,7 +2,7 @@
 /*
  * npm run build → public/ : only the files visitors need, ready to deploy to Cloudflare Pages (or any static host).
  * Server code, tests, .env and tooling are never copied, so they can't be published by accident.
- * The 3D room is the home page (public/index.html); /room.html keeps working too.
+ * home.html is the home page (public/index.html); the 3D desk is room.html, which Cloudflare serves at /room.
  */
 const fs = require('fs');
 const path = require('path');
@@ -19,7 +19,8 @@ const copy = (from, to = from) => {
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT);
 
-copy('room.html', 'index.html');
+copy('home.html', 'index.html');
+['home.css', 'home.js', 'portrait.webp'].forEach(f => copy(f));
 copy('room.html');
 copy('tv.config.js');
 copy('weather.config.js');
@@ -29,7 +30,7 @@ copy('site.config.js');
 copy('lab.js');
 copy('pano.js');
 // icons, social preview and crawler files
-['favicon.svg', 'apple-touch-icon.png', 'og-image.jpg', 'robots.txt', 'sitemap.xml'].forEach(f => copy(f));
+['favicon.svg', 'apple-touch-icon.png', 'og-image.jpg', 'og-room.jpg', 'robots.txt', 'sitemap.xml'].forEach(f => copy(f));
 
 // the résumé: only a real PDF that site.config.js points at (resume/…). A path to a missing file stops the build,
 // so the site never ships a "Download résumé" button that 404s.

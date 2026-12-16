@@ -3,8 +3,8 @@
 The site runs as a **Cloudflare Worker** connected to GitHub (`er-prathu/portfolio`), at
 `https://portfolio.<your-subdomain>.workers.dev`. Every push to `main` rebuilds and redeploys it.
 
-- `npm run build` creates `public/` with only what visitors need: the 3D room (as `index.html`, also at
-  `/room.html`), its two config files and the 3D models. Server code, tests and `.env` are never copied into it.
+- `npm run build` creates `public/` with only what visitors need: the home page (`home.html`, published as
+  `index.html`), the 3D desk (`room.html`, served at `/room`), its config files and the 3D models. Server code, tests and `.env` are never copied into it.
 - `wrangler.jsonc` tells Cloudflare to serve `public/` and to run `src/worker.js` for anything that isn't a file.
 - `src/worker.js` sends `/api/contact` to the contact form (`functions/api/contact.js` → `lib/contact.js`).
 
@@ -82,7 +82,8 @@ Email, LinkedIn, GitHub and the GitHub username for the repository list are in t
 
 - The rate limit (5 messages per visitor per 10 minutes) is kept in memory per Cloudflare instance, so it is
   softer than on a single server. The honeypot, validation and duplicate checks are unaffected.
-- `index.html` (the older page) and `index-classic.html` are not published; the 3D room is the home page.
+- `/recruiter` (the old text view) redirects to the home page.
+- The download link in `home.html` is written out in the page: if you rename the résumé PDF, change it there too. A test checks this.
 
 ## Local commands
 

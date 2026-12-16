@@ -1,7 +1,7 @@
 'use strict';
 /*
  * Local server for the portfolio: serves the static site and the contact endpoint (POST /api/contact).
- *   npm start           → http://localhost:3000/room.html
+ *   npm start           → http://localhost:3000 (the 3D desk is at /room)
  * Reads RESEND_API_KEY, CONTACT_EMAIL and CONTACT_FROM_EMAIL from the environment or from a .env file next to this one.
  * No dependencies beyond Node 18+.
  */
@@ -36,8 +36,9 @@ http.createServer(async (req, res) => {
   if (url.pathname === '/api/contact') return contact(req, res);
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.statusCode = 405; res.setHeader('Allow', 'GET, HEAD'); return res.end(); }
 
-  if (url.pathname === '/recruiter' || url.pathname === '/recruiter/') url.pathname = '/room.html';   // Recruiter Mode: same page, the text view
-  let rel; try { rel = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'room.html'; } catch (_) { res.statusCode = 400; return res.end(); }
+  if (url.pathname === '/recruiter' || url.pathname === '/recruiter/') { res.statusCode = 301; res.setHeader('Location', '/'); return res.end(); }   // as in src/worker.js
+  if (url.pathname === '/room') url.pathname = '/room.html';   // Cloudflare serves room.html at /room by itself
+  let rel; try { rel = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'home.html'; } catch (_) { res.statusCode = 400; return res.end(); }
   const file = path.normalize(path.join(ROOT, rel));
   if (!file.startsWith(ROOT + path.sep) || PRIVATE.test(path.relative(ROOT, file).split(path.sep).join('/'))) { res.statusCode = 404; return res.end('Not found'); }
   fs.stat(file, (err, st) => {
@@ -49,6 +50,6 @@ http.createServer(async (req, res) => {
   });
 }).listen(PORT, HOST, () => {
   const missing = ['RESEND_API_KEY', 'CONTACT_EMAIL', 'CONTACT_FROM_EMAIL'].filter(k => !process.env[k]);
-  console.log(`Portfolio on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/room.html`);
+  console.log(`Portfolio on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   console.log(missing.length ? `Contact form: NOT configured (missing ${missing.join(', ')}); submissions will be refused with a clear error.` : 'Contact form: configured.');
 });

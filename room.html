@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prathamesh Patil · Senior Full Stack Engineer · Backend and AI</title>
-<meta name="description" content="Senior Full Stack Engineer with 8+ years building web apps, backend systems and AI-powered solutions in PHP, Laravel and JavaScript. Explore the 3D desk or use Recruiter Mode.">
+<title>Prathamesh's Desk · A 3D portfolio by Prathamesh Patil</title>
+<meta name="description" content="Senior Full Stack Engineer with 8+ years building web apps, backend systems and AI-powered solutions in PHP, Laravel and JavaScript. Explore the 3D desk.">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="Prathamesh Patil">
 <meta name="theme-color" content="#0A0C0E">
-<link rel="canonical" href="https://portfolio.prathpatil3.workers.dev/">
+<link rel="canonical" href="https://portfolio.prathpatil3.workers.dev/room">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="profile">
 <meta property="og:site_name" content="Prathamesh's Desk">
 <meta property="og:title" content="Prathamesh Patil · Senior Full Stack Engineer">
 <meta property="og:description" content="8+ years building web applications, backend systems and AI-powered solutions. Explore an interactive 3D desk, or open Recruiter Mode for a clean overview.">
-<meta property="og:url" content="https://portfolio.prathpatil3.workers.dev/">
-<meta property="og:image" content="https://portfolio.prathpatil3.workers.dev/og-image.jpg">
+<meta property="og:url" content="https://portfolio.prathpatil3.workers.dev/room">
+<meta property="og:image" content="https://portfolio.prathpatil3.workers.dev/og-room.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="A 3D desk at night: a CRT television showing PRATHAMESH PATIL, a lamp, cassette tapes and the city through the window.">
@@ -25,15 +25,15 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Prathamesh Patil · Senior Full Stack Engineer">
 <meta name="twitter:description" content="8+ years building web applications, backend systems and AI-powered solutions. PHP, Laravel, JavaScript, MySQL, LLM integration and MCP.">
-<meta name="twitter:image" content="https://portfolio.prathpatil3.workers.dev/og-image.jpg">
+<meta name="twitter:image" content="https://portfolio.prathpatil3.workers.dev/og-room.jpg">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@graph": [
     {
       "@type": "ProfilePage",
-      "@id": "https://portfolio.prathpatil3.workers.dev/#page",
-      "url": "https://portfolio.prathpatil3.workers.dev/",
+      "@id": "https://portfolio.prathpatil3.workers.dev/room#page",
+      "url": "https://portfolio.prathpatil3.workers.dev/room",
       "name": "Prathamesh Patil · Senior Full Stack Engineer",
       "inLanguage": "en",
       "mainEntity": { "@id": "https://portfolio.prathpatil3.workers.dev/#person" }
@@ -44,7 +44,6 @@
       "name": "Prathamesh Patil",
       "jobTitle": "Senior Software Engineer",
       "description": "Senior Full Stack Engineer with 8+ years of experience building web applications, backend systems and AI-powered solutions.",
-      "worksFor": { "@type": "Organization", "name": "WebMD" },
       "address": { "@type": "PostalAddress", "addressLocality": "Navi Mumbai", "addressCountry": "IN" },
       "alumniOf": { "@type": "CollegeOrUniversity", "name": "University of Mumbai" },
       "url": "https://portfolio.prathpatil3.workers.dev/",
@@ -59,9 +58,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Sora:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <script>
-/* The 3D libraries (about 1 MB) are fetched only for the 3D desk. Recruiter Mode (/recruiter) and a saved text view never download them. */
+/* The 3D libraries (about 1 MB) are fetched only for the 3D desk. Recruiter Mode (the button in the header) and a saved text view never download them. */
 (function () {
-  var textOnly = /^\/recruiter\/?$/.test(location.pathname);
+  var textOnly = false;
   try { if (localStorage.getItem('desk-mode') === 'text') textOnly = true; } catch (e) {}
   window.__textOnly = textOnly;
   if (!textOnly) document.documentElement.classList.remove('text-mode');   // the static page is the text version; the 3D desk replaces it
@@ -183,7 +182,8 @@
   .pill:hover { border-color: var(--amber); color: var(--amber); }
   .nav-right { display: flex; align-items: center; gap: 22px; }
   .pill .short { display: none; }
-  @media (max-width: 760px) { .pill .short { display: inline; } }
+  .brand { white-space: nowrap; } .b-short { display: none; }
+  @media (max-width: 760px) { .pill .short { display: inline; } .b-long { display: none; } .b-short { display: inline; } }
   @media (max-width: 760px) { .nav-right { gap: 10px; } .pill .long { display: none; } }
   @media (max-width: 430px) {   /* logo, day/night, weather and text all fit inside the 16px side gutter */
     .brand { font-size: 12.5px; }
@@ -1219,9 +1219,9 @@
 <div class="grain" aria-hidden="true"></div>
 <div class="bars" aria-hidden="true"></div>
 
-<a class="skip" href="/recruiter" id="skipLink">Skip the 3D desk: open Recruiter Mode</a>
+<a class="skip" href="/" id="skipLink">Skip the 3D desk: open the standard portfolio</a>
 <header class="nav">
-  <a class="brand" href="#home">PRATHAMESH<i>.</i></a>
+  <a class="brand" href="/" aria-label="Back to the portfolio">← <span class="b-long">PRATHAMESH<i>.</i></span><span class="b-short">HOME</span></a>
   <div class="nav-right">
     <ul class="links">
       <li><a href="#about">About</a></li>
@@ -1395,13 +1395,13 @@
       <p class="label amber text-only">01 — About</p>
       <h2>Hi, I'm Prathamesh.</h2>
       <p class="big">I'm a Senior Full Stack Engineer who owns products from the database to the browser, and brings <em>AI integration</em> into real systems.</p>
-      <p>8+ years of building web applications and backend systems in PHP, Laravel and JavaScript, across six companies. At WebMD I work on the Nolo legal product: full-stack delivery, an LLM-powered lead qualification engine, and the Nolo CMS, which I built as its sole developer. AI-assisted development (Claude Code, the Claude API and MCP) is part of how I work every day.</p>
+      <p>8+ years of building web applications and backend systems in PHP, Laravel and JavaScript, across six companies. At WebMD I worked on the Nolo legal product: full-stack delivery, an LLM-powered lead qualification engine, and the Nolo CMS, which I built as its sole developer. AI-assisted development (Claude Code, the Claude API and MCP) is part of how I work every day.</p>
       <div class="cta-row top room-dup"><a class="btn solid" href="#work">Explore my work</a><a class="btn js-cv" href="#contact" data-dl="View résumé" data-req="Request résumé">View résumé</a><a class="btn" href="#contact">Contact me</a><a class="btn js-linkedin" href="https://www.linkedin.com/in/prathu123" target="_blank" rel="noopener">LinkedIn ↗</a><a class="btn js-github" href="https://github.com/er-prathu" target="_blank" rel="noopener">GitHub ↗</a></div>
       <div class="facts">
         <div class="stat"><b>8+</b><span class="label">Years building<br>web software</span></div>
         <dl class="kv">
           <div><dt>Focus</dt><dd>Full stack · Backend engineering · AI integration</dd></div>
-          <div><dt>Current role</dt><dd>Senior Software Engineer, WebMD (Nolo legal team)</dd></div>
+          <div><dt>Latest role</dt><dd>Senior Software Engineer, WebMD (Nolo legal team)</dd></div>
           <div><dt>Based in</dt><dd>Navi Mumbai, open to relocation</dd></div>
         </dl>
       </div>
@@ -1424,13 +1424,13 @@
       <h3 class="sub">Career</h3>
       <div class="ribbon" id="ribbon"></div>
       <ol class="tl">
-        <li class="current" data-from="2024-08" data-to="now" data-tone="#d9772a"><time>Aug 2024 — Now</time><h3>Senior Software Engineer</h3><span class="co">WebMD · Nolo legal team</span>
-          <ul class="tl-pts"><li>Full-stack work on the Nolo legal product.</li><li>Works on LLM features in production, such as the AI lead qualification engine.</li><li>Built the Figma-to-HTML skill used across the IB team.</li><li>Sole developer of the Nolo CMS.</li></ul></li>
+        <li class="current" data-from="2024-08" data-to="2026-12" data-tone="#d9772a"><time>Aug 2024 — Dec 2026</time><h3>Senior Software Engineer</h3><span class="co">WebMD · Nolo legal team</span>
+          <ul class="tl-pts"><li>Full-stack work on the Nolo legal product.</li><li>Worked on LLM features in production, such as the AI lead qualification engine.</li><li>Built the Figma-to-HTML skill used across the IB team.</li><li>Sole developer of the Nolo CMS.</li></ul></li>
         <li data-from="2023-10" data-to="2024-08" data-tone="#8a5a9e"><time>Oct 2023 — Aug 2024</time><h3>Software Developer</h3><span class="co">MediSage</span></li>
         <li data-from="2021-09" data-to="2023-10" data-tone="#22808a"><time>Sep 2021 — Oct 2023</time><h3>Software Engineer</h3><span class="co">The Information Company</span></li>
         <li data-from="2020-01" data-to="2021-09" data-tone="#a8402c"><time>Jan 2020 — Sep 2021</time><h3>Senior Software Engineer</h3><span class="co">Neolite Infotech</span></li>
         <li data-from="2018-06" data-to="2019-08" data-tone="#2f53a0"><time>Jun 2018 — Aug 2019</time><h3>Full-stack Developer</h3><span class="co">Centillion</span></li>
-        <li data-from="2017-08" data-to="2018-05" data-tone="#6f6b2e"><time>Aug 2017 — May 2018</time><h3>Software Engineer</h3><span class="co">Techfryday</span></li>
+        <li data-from="2017-08" data-to="2018-05" data-tone="#6f6b2e"><time>Aug 2017 — May 2018</time><h3>Web Developer</h3><span class="co">Techfryday</span></li>
       </ol>
       <div class="cta-row"><a class="btn solid js-cv" href="#contact" data-dl="Download résumé" data-req="Request résumé">Download résumé</a><a class="btn js-linkedin" href="https://www.linkedin.com/in/prathu123" target="_blank" rel="noopener">LinkedIn ↗</a></div>
     </section>
@@ -1812,7 +1812,7 @@
   $('#modeBtn').addEventListener('click', () => {
     const on = !root.classList.contains('text-mode');
     if (!on && !room) {   // a text view that never loaded the 3D libraries: reload into the 3D desk
-      if (window.__textOnly) { try { localStorage.setItem('desk-mode', '3d'); } catch (e) {} location.href = location.pathname.replace(/^\/recruiter\/?$/, '/') + location.search; }
+      if (window.__textOnly) { try { localStorage.setItem('desk-mode', '3d'); } catch (e) {} location.reload(); }
       return;   // no WebGL: stay in text
     }
     setTextMode(on);
@@ -1821,7 +1821,6 @@
 
   if (matchMedia('(pointer: coarse)').matches) $('#hintText').innerHTML = '<b>Tap any object</b> on the desk, drag to look around.';
   const loader = $('#loader');
-  if (/^\/recruiter\/?$/.test(location.pathname)) document.title = 'Prathamesh Patil · Recruiter overview · Senior Full Stack Engineer';
   function quietText() { loader.classList.add('gone'); setTextMode(true); body.classList.add('ready'); }
   function fallback() {
     loader.classList.add('gone');
@@ -1942,7 +1941,7 @@
       'Senior Full Stack Engineer with 8+ years of experience building web applications,',
       'backend systems and AI-powered solutions.',
       '',
-      'Right now: full-stack on the Nolo legal team at WebMD: the Nolo CMS, an LLM lead',
+      'Most recently: full-stack on the Nolo legal team at WebMD: the Nolo CMS, an LLM lead',
       'qualification engine in production, and AI-assisted development with Claude Code,',
       'the Claude API and MCP.',
       'Learning: system design, RAG and vector databases.',
@@ -1954,12 +1953,12 @@
       ['hd', 'Learning   '], '  System design · RAG · vector databases',
     ],
     experience: () => [
-      ['hd', 'Aug 2024 – now     Senior Software Engineer · WebMD (Nolo legal team)'],
+      ['hd', 'Aug 2024 – Dec 2026  Senior Software Engineer · WebMD (Nolo legal team)'],
       'Oct 2023 – Aug 2024  Software Developer · MediSage',
       'Sep 2021 – Oct 2023  Software Engineer · The Information Company',
       'Jan 2020 – Sep 2021  Senior Software Engineer · Neolite Infotech',
       'Jun 2018 – Aug 2019  Full-stack Developer · Centillion',
-      'Aug 2017 – May 2018  Software Engineer · Techfryday',
+      'Aug 2017 – May 2018  Web Developer · Techfryday',
     ],
     projects: () => [
       ['hd', 'PP-01  Nolo CMS'], '       Sole full-stack developer of a CMS for the Nolo legal product, built with Claude Code. (WebMD, internal)',

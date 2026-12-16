@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Content, SEO and structure checks for the portfolio page (room.html). They read the file as text, so they need no
+ * Content, SEO and structure checks for the 3D desk (room.html; the home page has home.test.js). They read the file as text, so they need no
  * browser. They exist to keep the page honest as it changes: the positioning, the five roles and their dates, the
  * seven-part case studies, no invented numbers, working internal links, and the tags that recruiters' tools read.
  */
@@ -20,17 +20,17 @@ const cases = html.slice(html.indexOf('<ul class="cases"'), html.indexOf('class=
 
 test('search tags: title, description, canonical, Open Graph and Twitter card', () => {
   const title = (html.match(/<title>([^<]*)<\/title>/) || [])[1];
-  assert.match(title, /Senior Full Stack Engineer/);
+  assert.match(title, /Prathamesh Patil/);
   assert.ok(title.length <= 70, `title is ${title.length} characters`);
   const desc = meta('name', 'description');
   assert.ok(desc && desc.length >= 100 && desc.length <= 175, `description is ${desc && desc.length} characters`);
   assert.match(desc, /8\+ years/);
-  assert.match(html, /<link rel="canonical" href="https:\/\/portfolio\.prathpatil3\.workers\.dev\/">/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/portfolio\.prathpatil3\.workers\.dev\/room">/);
   assert.match(html, /<html lang="en"/);
   assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
   for (const k of ['og:title', 'og:description', 'og:image', 'og:url', 'og:type']) assert.ok(meta('property', k), `missing ${k}`);
   for (const k of ['twitter:card', 'twitter:title', 'twitter:description', 'twitter:image']) assert.ok(meta('name', k), `missing ${k}`);
-  assert.ok(fs.existsSync(path.join(ROOT, 'og-image.jpg')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'og-room.jpg')));
 });
 
 test('structured data is valid JSON and describes only the person and the page', () => {
@@ -67,16 +67,16 @@ test('the six roles and their dates match LinkedIn', () => {
   const tl = html.slice(html.indexOf('<ol class="tl">'), html.indexOf('</ol>', html.indexOf('<ol class="tl">')));
   const roles = [...tl.matchAll(/<li[^>]*data-from="([\d-]+)" data-to="([\w-]+)"[^>]*><time>([^<]+)<\/time><h3>([^<]+)<\/h3><span class="co">([^<]+)<\/span>/g)].map(m => m.slice(1));
   assert.deepEqual(roles.map(r => [r[3], r[4], r[0], r[1]]), [
-    ['Senior Software Engineer', 'WebMD · Nolo legal team', '2024-08', 'now'],
+    ['Senior Software Engineer', 'WebMD · Nolo legal team', '2024-08', '2026-12'],
     ['Software Developer', 'MediSage', '2023-10', '2024-08'],
     ['Software Engineer', 'The Information Company', '2021-09', '2023-10'],
     ['Senior Software Engineer', 'Neolite Infotech', '2020-01', '2021-09'],
     ['Full-stack Developer', 'Centillion', '2018-06', '2019-08'],
-    ['Software Engineer', 'Techfryday', '2017-08', '2018-05'],
+    ['Web Developer', 'Techfryday', '2017-08', '2018-05'],
   ]);
-  assert.deepEqual(roles.map(r => r[2]), ['Aug 2024 — Now', 'Oct 2023 — Aug 2024', 'Sep 2021 — Oct 2023', 'Jan 2020 — Sep 2021', 'Jun 2018 — Aug 2019', 'Aug 2017 — May 2018']);
+  assert.deepEqual(roles.map(r => r[2]), ['Aug 2024 — Dec 2026', 'Oct 2023 — Aug 2024', 'Sep 2021 — Oct 2023', 'Jan 2020 — Sep 2021', 'Jun 2018 — Aug 2019', 'Aug 2017 — May 2018']);
   assert.match(html, /across six companies/);
-  // earlier roles carry no invented responsibilities: only the current role lists bullets
+  // earlier roles carry no invented responsibilities: only the latest role lists bullets
   assert.equal((tl.match(/<ul class="tl-pts">/g) || []).length, 1);
 });
 
@@ -135,10 +135,10 @@ test('internal links resolve and ids are unique', () => {
     assert.ok(ids.includes(m[1]), `#${m[1]} has no target`);
   }
   assert.ok(!/href="#"/.test(body), 'no dead placeholder links');
-  assert.ok(/<a class="skip" href="\/recruiter"/.test(html), 'skip link to Recruiter Mode');
+  assert.ok(/<a class="skip" href="\/"/.test(html), 'skip link to the standard portfolio');
 });
 
-test('Recruiter Mode: visible entry, own address, no 3D libraries in the static page, résumé present', () => {
+test('text view: visible entry, no 3D libraries in the static page, résumé present', () => {
   assert.match(html, /id="modeBtn"[^>]*>[^<]*<span class="long">Recruiter mode<\/span>/);
   assert.match(html, /<html lang="en" class="text-mode">/, 'the static HTML is the readable text version');
   assert.ok(!/<script src="https:\/\/cdn[^"]*three/.test(html), 'three.js is loaded on demand, not by a script tag');
@@ -153,5 +153,6 @@ test('Recruiter Mode: visible entry, own address, no 3D libraries in the static 
 
 test('sitemap and robots point at the site', () => {
   assert.match(fs.readFileSync(path.join(ROOT, 'sitemap.xml'), 'utf8'), /<loc>https:\/\/portfolio\.prathpatil3\.workers\.dev\/<\/loc>/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'sitemap.xml'), 'utf8'), /<loc>https:\/\/portfolio\.prathpatil3\.workers\.dev\/room<\/loc>/);
   assert.match(fs.readFileSync(path.join(ROOT, 'robots.txt'), 'utf8'), /Sitemap: https:\/\/portfolio\.prathpatil3\.workers\.dev\/sitemap\.xml/);
 });
