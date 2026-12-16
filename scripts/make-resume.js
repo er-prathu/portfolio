@@ -1,62 +1,65 @@
-/* One-page résumé generated only from facts already published on the portfolio. Run: node scripts/make-resume.js resume/Prathamesh-Patil-Resume.pdf
-   Needs pdfkit (npm i -D pdfkit, or any local install). */
-let PDFDocument; try { PDFDocument = require('pdfkit'); } catch (e) { PDFDocument = require('C:/Users/prathu/Documents/global-job-agent/node_modules/pdfkit/js/pdfkit.js'); }
-const fs = require('fs');
-const out = process.argv[2];
+'use strict';
+/*
+ * The web copy of the CV: same content as the one-page CV, without the phone number, and with the model behind the
+ * confidential WebMD lead engine left unnamed. Run: node scripts/make-resume.js
+ * Prints HTML to PDF with an installed Chrome or Edge (set CHROME to its path if it isn't found). No packages needed.
+ */
+const fs = require('fs'), os = require('os'), path = require('path');
+const { execFileSync } = require('child_process');
+const { pathToFileURL } = require('url');
 
-const doc = new PDFDocument({ size: 'A4', margins: { top: 42, bottom: 36, left: 50, right: 50 }, info: { Title: 'Prathamesh Patil · Résumé', Author: 'Prathamesh Patil', Subject: 'Senior Full Stack Engineer', Keywords: 'Full stack, PHP, Laravel, JavaScript, MySQL, LLM integration, MCP' } });
-doc.pipe(fs.createWriteStream(out));
-const W = doc.page.width - 100;
-const INK = '#111111', MUTED = '#555555', ACCENT = '#B5651D';
+const OUT = path.resolve(process.argv[2] || path.join(__dirname, '..', 'resume', 'Prathamesh-Patil-Resume.pdf'));
+const browser = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => p && fs.existsSync(p));
+if (!browser) throw new Error('No Chrome or Edge found. Set CHROME to the browser’s path.');
 
-const heading = t => {
-  doc.moveDown(.55).font('Helvetica-Bold').fontSize(9.5).fillColor(ACCENT).text(t.toUpperCase(), { characterSpacing: 1 });
-  const y = doc.y + 1.5; doc.moveTo(50, y).lineTo(50 + W, y).lineWidth(.6).strokeColor('#cccccc').stroke(); doc.moveDown(.35);
-};
-const bullets = list => list.forEach(b => doc.font('Helvetica').fontSize(9.6).fillColor(INK).text('•  ' + b, { indent: 8, lineGap: 1.4 }));
+const role = (title, items) => `<h3>${title}</h3><ul>${items.map(i => `<li>${i}</li>`).join('')}</ul>`;
+const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Prathamesh Patil CV</title><style>
+@page { size: A4; margin: 13mm 16mm; }
+* { margin: 0; box-sizing: border-box; }
+body { font: 10.3pt/1.32 Arial, "Liberation Sans", sans-serif; color: #111; }
+header { text-align: center; }
+h1 { font-size: 19pt; line-height: 1.2; }
+.t { font-weight: bold; font-size: 11pt; margin: 2pt 0; }
+.c { font-size: 9.2pt; }
+a { color: inherit; text-decoration: none; }
+h2 { font-size: 11.5pt; color: #1f3a5f; border-bottom: 1pt solid #1f3a5f; margin: 9pt 0 4pt; padding-bottom: 1pt; }
+h3 { font-size: 10.3pt; margin: 5pt 0 1pt; break-after: avoid; }
+ul { padding-left: 15pt; }
+</style><header><h1>PRATHAMESH PATIL</h1>
+<p class="t">Senior Software Engineer | 8+ Years | PHP/Laravel, Node.js, AI Integration</p>
+<p class="c">Navi Mumbai | Open to relocate | Immediate joiner | <a href="mailto:prathpatil3@gmail.com">prathpatil3@gmail.com</a><br><a href="https://www.linkedin.com/in/prathu123">linkedin.com/in/prathu123</a> | <a href="https://github.com/er-prathu">github.com/er-prathu</a></p></header>
+<h2>SUMMARY</h2>
+<p>Senior Software Engineer with 8+ years designing, building and owning production web platforms end to end. Sole engineer on business-critical systems including the Nolo CMS at WebMD and enterprise CMS platforms for TajSATS, Fino Payments Bank and Paradeep Phosphates. Deep PHP/Laravel and Node.js back-end expertise, Elasticsearch search, payment integrations, and production LLM features. Has managed a development team and interviewed engineering candidates.</p>
+<h2>SKILLS</h2>
+<p><b>Back end:</b> PHP, Laravel, CodeIgniter, Node.js, REST API design, microservices, payment gateway integration</p>
+<p><b>Data and AI:</b> MySQL, Elasticsearch, Redis, MongoDB | Claude API, LLM integration, MCP, Claude Code</p>
+<p><b>Front end and tools:</b> JavaScript, TypeScript, jQuery, Vue.js, HTML5, CSS3 | Git, Docker, Linux</p>
+<p><b>Leadership:</b> Team management, hiring interviews, stakeholder communication, requirement analysis</p>
+<h2>EXPERIENCE</h2>
+${role('Senior Software Engineer, WebMD (Nolo legal platform) | Aug 2024 – Dec 2026', [
+  'Owned the Nolo CMS end to end as sole full-stack engineer (Laravel, MySQL, Elasticsearch, REST APIs)',
+  'Architected a production LLM-powered lead qualification engine that scores leads in real time and routes them into the Nolo LMS',
+  'Engineered a Figma-to-HTML skill on the Figma MCP server, adopted across the IB engineering organisation',
+  'Interviewed engineering candidates for team hiring'])}
+${role('Software Developer, MediSage | Oct 2023 – Aug 2024', [
+  'Designed back-end services and REST APIs in Node.js, Laravel and MySQL for a healthcare e-learning platform',
+  'Architected the payment microservice and Elasticsearch index mappings, pipelines and search queries'])}
+${role('Software Engineer, The Information Company | Sep 2021 – Oct 2023', [
+  'Owned delivery as sole developer of enterprise CMS platforms for TajSATS, Fino Payments Bank (payment APIs) and Paradeep Phosphates',
+  'Drove projects from client requirements through role-based access design, testing, deployment and post-launch support',
+  'Delivered the Tata Chemicals CMS, NIIT University WordPress site and Happinetz eCommerce website'])}
+${role('Senior Software Engineer, Neolite Infotech India Pvt Ltd | Jan 2020 – Sep 2021', [
+  'Managed the development team and directed delivery of client websites and REST APIs in PHP and Laravel'])}
+${role('Earlier Experience | Aug 2017 – Aug 2019', [
+  'Full Stack Developer, Centillion Solutions: built the UrbanGabru eCommerce platform with payment integrations',
+  'Web Developer, Techfryday: developed client websites in PHP and MySQL'])}
+<h2>EDUCATION</h2>
+<p>B.E., Computer Science and Engineering, Pillai HOC College of Engineering and Technology (University of Mumbai), 2017</p></html>`;
 
-doc.font('Helvetica-Bold').fontSize(22).fillColor(INK).text('Prathamesh Patil');
-doc.font('Helvetica-Bold').fontSize(11).fillColor(ACCENT).text('Senior Full Stack Engineer  ·  Backend Engineering  ·  AI Integration');
-doc.font('Helvetica').fontSize(9).fillColor(MUTED).text('Navi Mumbai, India (open to relocation)  ·  prathpatil3@gmail.com  ·  linkedin.com/in/prathu123  ·  github.com/er-prathu  ·  portfolio.prathpatil3.workers.dev', { lineGap: 1.5 });
-
-heading('Summary');
-doc.font('Helvetica').fontSize(9.8).fillColor(INK).text('Senior Full Stack Engineer with 8+ years of experience building web applications, backend systems and AI-powered solutions in PHP, Laravel and JavaScript. I own products from the database to the browser. At WebMD I am the sole developer of the Nolo CMS and built an LLM-powered lead qualification engine; AI-assisted development (Claude Code, the Claude API and MCP) is part of how I work every day.', { lineGap: 1.6 });
-
-heading('Technical skills');
-[['Back end', 'PHP, Laravel, CodeIgniter, Node.js, REST APIs, API integrations'],
- ['Front end', 'JavaScript, jQuery, HTML, CSS'],
- ['Data and search', 'MySQL, Elasticsearch, data modelling'],
- ['AI integration', 'LLM integrations, MCP, Claude Code, Claude API, Figma MCP, Cline'],
- ['Engineering practice', 'Application architecture, end-to-end ownership, production support, deployment']].forEach(([k, v]) => {
-  doc.font('Helvetica-Bold').fontSize(9.6).fillColor(INK).text(k + ':  ', { continued: true }).font('Helvetica').text(v, { lineGap: 1.4 });
-});
-
-heading('Experience');
-const role = (title, co, when, items) => {
-  doc.font('Helvetica-Bold').fontSize(10.4).fillColor(INK).text(title + '  ·  ' + co, { continued: true }).font('Helvetica').fontSize(9.2).fillColor(MUTED).text('   ' + when);
-  if (items) bullets(items);
-  doc.moveDown(.28);
-};
-role('Senior Software Engineer', 'WebMD (Nolo legal team)', 'Aug 2024 – Present', [
-  'Full-stack work on the Nolo legal product.',
-  'Sole full-stack developer of the Nolo CMS (PHP, Laravel): frontend and backend, developed with Claude Code.',
-  'Designed and built the AI lead qualification engine and its Nolo LMS integration: an LLM asks dynamic follow-up questions and scores leads in real time. Runs in production.',
-  'Built the Figma-to-HTML skill (Figma MCP with Claude Code and Cline), adopted team-wide across IB engineering.',
-]);
-role('Software Developer', 'MediSage', 'Oct 2023 – Aug 2024');
-role('Software Engineer', 'The Information Company', 'Sep 2021 – Oct 2023');
-role('Senior Software Engineer', 'Neolite Infotech', 'Jan 2020 – Sep 2021');
-role('Full-stack Developer', 'Centillion', 'Jun 2018 – Aug 2019');
-role('Software Engineer', 'Techfryday', 'Aug 2017 – May 2018');
-
-heading('Featured projects');
-[['Nolo CMS (WebMD, confidential)', 'Sole full-stack developer; PHP and Laravel, frontend and backend; Claude Code-assisted development.'],
- ['AI lead qualification engine (WebMD, confidential)', 'LLM-powered dynamic questioning, real-time lead scoring and Nolo LMS integration.'],
- ['Figma-to-HTML engineering skill (WebMD, confidential)', 'Reusable design-to-code workflow built on the Figma MCP with Claude Code and Cline; used team-wide.'],
- ['Prathamesh\'s Desk (this portfolio, public on GitHub)', 'A 3D desk portfolio and Recruiter Mode on three.js and Cloudflare Workers, with a contact form and live weather.']].forEach(([k, v]) => {
-  doc.font('Helvetica-Bold').fontSize(9.6).fillColor(INK).text(k + ':  ', { continued: true }).font('Helvetica').text(v, { lineGap: 1.4 });
-});
-
-heading('Education');
-doc.font('Helvetica').fontSize(9.8).fillColor(INK).text("Bachelor's degree, University of Mumbai");
-doc.end();
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-'));
+try {
+  fs.writeFileSync(path.join(tmp, 'cv.html'), html);
+  execFileSync(browser, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${path.join(tmp, 'profile')}`, '--no-pdf-header-footer', `--print-to-pdf=${OUT}`, pathToFileURL(path.join(tmp, 'cv.html')).href], { stdio: 'ignore' });
+  console.log(`${OUT}: ${fs.statSync(OUT).size} bytes`);
+} finally { try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) {} }
