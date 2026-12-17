@@ -198,6 +198,10 @@
         <img class="art" src="og-room.jpg" width="1200" height="630" alt="" loading="lazy">
         <div class="card-in"><h3>Prathamesh’s Desk</h3><p class="stack">three.js, GLSL, Cloudflare Workers</p><p>My previous portfolio: a 3D desk with a working TV, live weather and a game.</p><div class="card-foot"><button type="button" class="open" data-case="case-desk" aria-haspopup="dialog">Case study<span class="vh">: Prathamesh’s Desk</span> <svg class="i"><use href="#i-out"/></svg></button><a class="open" href="/room">Open it</a><a class="gh" href="https://github.com/er-prathu/portfolio" target="_blank" rel="noopener" aria-label="Source code on GitHub"><svg class="i"><use href="#i-github"/></svg></a></div></div>
       </li>
+      <li class="card reveal">
+        <svg class="art" viewBox="0 0 320 180" aria-hidden="true"><rect width="320" height="180" fill="#1d1238"/><g transform="translate(70 0)"><rect x="-30" y="56" width="60" height="70" rx="30" fill="#59639f"/><circle cx="-11" cy="86" r="7" fill="#fff"/><circle cx="11" cy="86" r="7" fill="#fff"/><circle cx="-10" cy="87" r="3.500" fill="#12162a"/><circle cx="12" cy="87" r="3.500" fill="#12162a"/><path d="M-10 104q10 9 20 0" fill="none" stroke="#12162a" stroke-width="3" stroke-linecap="round"/></g><g transform="translate(250 0)"><rect x="-30" y="56" width="60" height="70" rx="30" fill="#59639f"/><circle cx="-11" cy="86" r="7" fill="#fff"/><circle cx="11" cy="86" r="7" fill="#fff"/><circle cx="-10" cy="87" r="3.500" fill="#12162a"/><circle cx="12" cy="87" r="3.500" fill="#12162a"/><path d="M-10 104q10 9 20 0" fill="none" stroke="#12162a" stroke-width="3" stroke-linecap="round"/></g><g transform="translate(160 0)"><rect x="-30" y="56" width="60" height="70" rx="30" fill="url(#vg)"/><circle cx="-11" cy="86" r="7" fill="#fff"/><circle cx="11" cy="86" r="7" fill="#fff"/><circle cx="-10" cy="87" r="3.500" fill="#12162a"/><circle cx="12" cy="87" r="3.500" fill="#12162a"/><path d="M-26 62h52l-8-22q-3-5-9-2l-9 4-9-4q-6-3-9 2z" fill="#e8eaff"/><rect x="-36" y="60" width="72" height="7" rx="3.500" fill="#e8eaff"/><path d="M-9 106q11 5 18-5" fill="none" stroke="#12162a" stroke-width="3" stroke-linecap="round"/></g><g fill="#e8eaff"><rect x="40" y="144" width="60" height="20" rx="6" fill="#2c3463"/><rect x="130" y="144" width="60" height="20" rx="6" fill="#4a5490"/><rect x="220" y="144" width="60" height="20" rx="6" fill="#2c3463"/><rect x="52" y="152" width="36" height="4" rx="2"/><rect x="146" y="152" width="28" height="4" rx="2"/><rect x="232" y="152" width="36" height="4" rx="2"/></g></svg>
+        <div class="card-in"><h3>Undercover</h3><p class="stack">React, Durable Objects, WebSockets, D1</p><p>A secret-word party game for 3 to 12 players, online or on one phone.</p><div class="card-foot"><button type="button" class="open" data-case="case-undercover" aria-haspopup="dialog">Case study<span class="vh">: Undercover</span> <svg class="i"><use href="#i-out"/></svg></button><a class="open" href="https://undercover.prathameshpatil.dev" target="_blank" rel="noopener">Play it</a></div></div>
+      </li>
     </ul>
 
     <h3 class="sub">More client work</h3>
@@ -282,6 +286,17 @@
   <h3>Key decision</h3><p>The television is one shader on the screen mesh, not a full-screen effect, so phones keep up. If WebGL fails, the page falls back to text.</p>
   <h3>Outcome</h3><p>Live, with automated tests for the contact endpoint and the Worker.</p>
   <p class="case-links"><a class="btn fill" href="/room">Open the 3D desk <svg class="i"><use href="#i-right"/></svg></a><a class="btn line" href="https://github.com/er-prathu/portfolio" target="_blank" rel="noopener">Source code <svg class="i"><use href="#i-github"/></svg></a></p>
+</dialog>
+
+<dialog class="case" id="case-undercover" aria-labelledby="h-undercover">
+  <button type="button" class="case-x" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+  <p class="case-meta">Personal project · AI-assisted development</p><h2 id="h-undercover">Undercover</h2>
+  <h3>Problem</h3><p>A bluffing game only works if nobody can see anyone else’s word, even by reading the network traffic.</p>
+  <h3>How it works</h3>
+  <ol class="flow"><li>A player creates a room and shares its code</li><li>One Durable Object per room deals the roles</li><li>Each phone receives only its own word</li><li>Clues, votes and wins are checked on the server</li></ol>
+  <h3>Key decision</h3><p>The rules are one pure engine with no network or clock inside it. The server runs it for online rooms, and Pass &amp; Play runs the same code on a single phone.</p>
+  <h3>Outcome</h3><p>Live, with automated tests for the rules and for real WebSocket matches.</p>
+  <p class="case-links"><a class="btn fill" href="https://undercover.prathameshpatil.dev" target="_blank" rel="noopener">Play Undercover <svg class="i"><use href="#i-right"/></svg></a></p>
 </dialog>
 
 <script src="home.js" defer></script>

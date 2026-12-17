@@ -117,7 +117,7 @@ h1 { font-size: clamp(2.5rem, 5.4vw, 4.125rem); font-weight: 700; letter-spacing
 .head { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .more { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--violet); font-weight: 500; }
 .more:hover { color: #fff; }
-.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-top: 24px; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 24px; }
 .card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); transition: border-color .2s, opacity .6s, transform .6s; }
 .card:hover { border-color: var(--violet2); }
 .art { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
