@@ -166,3 +166,17 @@ test('lighting stays stable: no hint pulse on the window, gated translucency, st
   // the lamp's shadow map is not redrawn with every palm refresh
   assert.match(room, /spot\.shadow\.autoUpdate = false/);
 });
+
+test('phones: sharp rendering, desk-first framing, no sideways hero row', () => {
+  const room = fs.readFileSync(path.join(__dirname, '..', 'room.html'), 'utf8');
+  assert.match(room, /antialias: !touchDev \|\| !lite/);                       // MSAA on phones too, except the lite scene
+  assert.match(room, /let dpr = Math\.min\(maxDpr, lite \? 1 : 1\.75\)/);       // capable phones start sharp
+  assert.match(room, /avg < 18 && touchDev && !lite && dpr < dprCeil/);         // and can climb back after a slow start
+  assert.match(room, /settle = touchDev \? 1 : 0/);
+  assert.match(room, /p: \{ pos: \[0, 1\.62, 1\.9\], look: \[0, \.72, -\.6\] \}/);
+  assert.match(room, /viewport-fit=cover/);
+  assert.match(room, /\.hero-cta \{ display: grid; grid-template-columns: 1fr 1fr;/);
+  assert.match(room, /\.hero-cta \.js-linkedin, \.hero-cta \.js-github \{ display: none; \}/);
+  assert.doesNotMatch(room, /\.hero-cta \{ flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px/);   // the portrait phone row (short desktop windows keep theirs)
+  assert.match(room, /max-height: 62dvh/);
+});

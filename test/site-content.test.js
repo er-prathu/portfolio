@@ -27,7 +27,7 @@ test('search tags: title, description, canonical, Open Graph and Twitter card', 
   assert.match(desc, /8\+ years/);
   assert.match(html, /<link rel="canonical" href="https:\/\/portfolio\.prathpatil3\.workers\.dev\/room">/);
   assert.match(html, /<html lang="en"/);
-  assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">/);   // viewport-fit: without it iPhone Safari reports no safe areas
   for (const k of ['og:title', 'og:description', 'og:image', 'og:url', 'og:type']) assert.ok(meta('property', k), `missing ${k}`);
   for (const k of ['twitter:card', 'twitter:title', 'twitter:description', 'twitter:image']) assert.ok(meta('name', k), `missing ${k}`);
   assert.ok(fs.existsSync(path.join(ROOT, 'og-room.jpg')));
