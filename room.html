@@ -138,6 +138,7 @@
     :root { --glass: rgba(12, 14, 17, .95); }
   }
   html.lite3d .grain, html.lite3d .grade { display: none; }
+  html.gl-grain .grain { display: none; }   /* the room draws its own grain on the GPU (see "Film grain") */
   @keyframes grain { 0% { transform: translate(0, 0); } 17% { transform: translate(-3%, 2%); } 33% { transform: translate(2%, -3%); } 50% { transform: translate(-2%, -1%); } 67% { transform: translate(3%, 3%); } 83% { transform: translate(-1%, 3%); } 100% { transform: translate(0, 0); } }
   .bars::before, .bars::after {
     content: ""; position: fixed; left: 0; right: 0; height: var(--bar-h); background: #000; z-index: 6; pointer-events: none;
@@ -694,6 +695,8 @@
   .loader p.msg::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 10px; vertical-align: middle; animation: blink 1s infinite; }
   @keyframes blink { 50% { opacity: .2; } }
   .loader.gone { opacity: 0; pointer-events: none; }
+  .loader.warming { transition: none; }
+  .loader.warming p.msg::after { content: "The first visit can take a few seconds on some laptops."; display: block; margin-top: 14px; text-transform: none; letter-spacing: .02em; font-size: 13px; color: var(--ink-3, var(--ink-2)); }
 
   /* ---------- Sheet ---------- */
   .sheet {
@@ -2079,6 +2082,8 @@
   let lite = new URLSearchParams(location.search).get('lite') === '1' || glLostBefore
     || (touchDev && ((navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4));
   let failed3d = false;
+  // desktops and laptops get the costlier materials (fabric sheen, glass that refracts); phones and tablets keep the light ones
+  const rich = !lite && !touchDev && new URLSearchParams(location.search).get('hq') !== '0';
   let cityActive = false, cityDone = null, cityRun = null;   // the city intro (see below)
   const fail3d = why => {
     if (failed3d) return; failed3d = true;
@@ -2087,8 +2092,10 @@
     if (cityRun) cityRun.skip();
   };
   addEventListener('error', e => { if (!loader.classList.contains('gone')) fail3d(e.message || 'script error'); });
-  const startGuard = () => { if (cityActive) { setTimeout(startGuard, 4000); return; } if (!loader.classList.contains('gone') && !root.classList.contains('text-mode')) fail3d('start timed out'); };
-  setTimeout(startGuard, 20000);
+  const startGuard = () => { if (cityActive || document.hidden) { startT = setTimeout(startGuard, 4000); return; }   // a background tab gets no frames, so its start can't finish yet
+    if (!loader.classList.contains('gone') && !root.classList.contains('text-mode')) fail3d('start timed out'); };
+  let startT = setTimeout(startGuard, 20000);
+  const restartGuard = ms => { clearTimeout(startT); startT = setTimeout(startGuard, ms); };   // after the shaders are ready (warmShaders), the slow part is over
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: !touchDev, powerPreference: touchDev ? 'default' : 'high-performance' });
@@ -2152,10 +2159,42 @@
     } catch (e) { console.warn('city intro unavailable:', e); cityActive = false; cityRun = null; body.classList.remove('city-on'); }
   }
   renderer.outputEncoding = T.sRGBEncoding;
-  renderer.toneMapping = T.ACESFilmicToneMapping;
+  /* Filmic tone mapping: AgX (Blender's view transform, as three.js later adopted), with a "punchy" look.
+     ACES pushes very bright colours toward flat yellow and cyan; AgX lets them bleach toward white the way film does,
+     so the lamp's pool, the TV and the sunset stay the colour they are. ?tone=aces brings back the old curve. */
+  if (/[?&]tone=aces\b/.test(location.search)) renderer.toneMapping = T.ACESFilmicToneMapping;
+  else {
+    T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace(
+      'vec3 CustomToneMapping( vec3 color ) { return color; }',
+      `vec3 agxContrast( vec3 x ) { vec3 x2 = x * x, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232; }
+      vec3 CustomToneMapping( vec3 color ) {
+        const mat3 toRec2020 = mat3( vec3( .6274, .0691, .0164 ), vec3( .3293, .9195, .0880 ), vec3( .0433, .0113, .8956 ) );
+        const mat3 fromRec2020 = mat3( vec3( 1.6605, -.1246, -.0182 ), vec3( -.5876, 1.1329, -.1006 ), vec3( -.0728, -.0083, 1.1187 ) );
+        const mat3 inset = mat3( vec3( .856627153315983, .137318972929847, .11189821299995 ), vec3( .0951212405381588, .761241990602591, .0767994186031903 ), vec3( .0482516061458583, .101439036467562, .811302368396859 ) );
+        const mat3 outset = mat3( vec3( 1.1271005818144368, -.1413297634984383, -.14132976349843826 ), vec3( -.11060664309660323, 1.157823702216272, -.11060664309660294 ), vec3( -.016493938717834573, -.016493938717834257, 1.2519364065950405 ) );
+        color *= toneMappingExposure * AGX_GAIN;
+        color = inset * ( toRec2020 * color );
+        color = clamp( ( log2( max( color, 1e-10 ) ) + 12.47393 ) / 16.5, 0., 1. );   // from -12.5 to +4 stops
+        color = agxContrast( color );
+        float luma = dot( color, vec3( .2126, .7152, .0722 ) );                         // the "punchy" look: more contrast and colour
+        color = pow( max( color, 0. ), vec3( 1.35 ) ); luma = pow( max( luma, 0. ), 1.35 );
+        color = luma + 1.18 * ( color - luma );
+        color = outset * color;
+        color = pow( max( vec3( 0. ), color ), vec3( 2.2 ) );
+        return clamp( fromRec2020 * color, 0., 1. );
+      }`);
+    // if a three.js update changes the stub this replaces, keep ACES rather than no tone mapping at all
+    if (T.ShaderChunk.tonemapping_pars_fragment.includes('agxContrast')) {
+      T.ShaderChunk.tonemapping_pars_fragment = '#define AGX_GAIN 1.5\n' + T.ShaderChunk.tonemapping_pars_fragment;
+      renderer.toneMapping = T.CustomToneMapping;
+    } else renderer.toneMapping = T.ACESFilmicToneMapping;
+  }
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = lite ? T.PCFShadowMap : T.PCFSoftShadowMap;
+  /* PCF, not PCFSoft: PCFSoft has one fixed, small softness and ignores each light's radius. PCF blurs over
+     shadow.radius texels (17 filtered taps), so the big lampshade gives wide, soft edges and the sun through the
+     window stays crisper. Shadows render only when a light moves, so the wider blur costs nothing per frame. */
+  renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;   // the room is static: shadows render once, and again only while the light moves
   let shadowDirty = 3, lastSky = -1;
 
@@ -2210,6 +2249,58 @@
     if (hasText) fontTex.push(api);
     return api;
   }
+  /* Normal maps generated from the room's own painted textures: no downloads, so phones get surface relief too.
+     The painting is read as a height map (darker = lower: seams, grain lines, pores), softened a little, and a
+     Sobel filter turns its slopes into a tangent-space normal map. Edges wrap, as the textures tile.
+     size: the longer side of the map, in pixels (a smaller map is quicker to make and still reads as relief).
+     invert: lighter = lower instead. blur: softening in pixels, so single noisy pixels don't sparkle. */
+  function normalFrom(src, { size = 512, strength = 2, invert = false, blur = .8, repeat } = {}) {
+    const k = size / Math.max(src.width, src.height);
+    const w = Math.max(4, Math.round(src.width * k)), h = Math.max(4, Math.round(src.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (blur && 'filter' in g) g.filter = `blur(${blur}px)`;
+    // draw it three by three, so the blur wraps across the edges like the tiled texture does
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) g.drawImage(src, x * w, y * h, w, h);
+    const px = g.getImageData(0, 0, w, h), d = px.data, H = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) { const l = (.2126 * d[i * 4] + .7152 * d[i * 4 + 1] + .0722 * d[i * 4 + 2]) / 255; H[i] = invert ? 1 - l : l; }
+    const at = (x, y) => H[((y + h) % h) * w + ((x + w) % w)];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const tl = at(x - 1, y - 1), t = at(x, y - 1), tr = at(x + 1, y - 1), l = at(x - 1, y), r = at(x + 1, y), bl = at(x - 1, y + 1), b = at(x, y + 1), br = at(x + 1, y + 1);
+      const dx = (tr + 2 * r + br) - (tl + 2 * l + bl), dy = (bl + 2 * b + br) - (tl + 2 * t + tr);
+      // canvas y runs down, texture v runs up: flip dy so the bumps face the light the right way (OpenGL convention)
+      let nx = -dx * strength, ny = dy * strength, nz = 1; const len = Math.hypot(nx, ny, nz); nx /= len; ny /= len; nz /= len;
+      const o = (y * w + x) * 4; d[o] = (nx * .5 + .5) * 255; d[o + 1] = (ny * .5 + .5) * 255; d[o + 2] = (nz * .5 + .5) * 255; d[o + 3] = 255;
+    }
+    g.filter = 'none'; g.putImageData(px, 0, 0);
+    const t = new T.CanvasTexture(c);
+    t.encoding = T.LinearEncoding; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    if (repeat) t.repeat.copy(repeat);
+    return t;
+  }
+  /* a roughness map from the same painting: grooves and pores a little rougher than the worn tops */
+  function roughFrom(src, { size = 256, base = .62, spread = .2, repeat } = {}) {
+    const k = size / Math.max(src.width, src.height);
+    const w = Math.max(4, Math.round(src.width * k)), h = Math.max(4, Math.round(src.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h), d = px.data;
+    let m = 0; for (let i = 0; i < d.length; i += 4) m += .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]; m /= d.length / 4;
+    for (let i = 0; i < d.length; i += 4) {
+      const l = .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2], v = Math.max(0, Math.min(1, base + (m - l) / 255 * spread * 4)) * 255;
+      d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    g.putImageData(px, 0, 0);
+    const t = new T.CanvasTexture(c); t.encoding = T.LinearEncoding; t.wrapS = t.wrapT = T.RepeatWrapping;
+    if (repeat) t.repeat.copy(repeat);
+    return t;
+  }
+  /* a roughness map painted in code (grey = roughness; three.js reads the green channel) */
+  function roughPaint(w, h, paint, repeat) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h);
+    const t = new T.CanvasTexture(c); t.encoding = T.LinearEncoding; t.wrapS = t.wrapT = T.RepeatWrapping;
+    if (repeat) t.repeat.copy(repeat); return t;
+  }
   const screenMat = map => new T.MeshBasicMaterial({ map, toneMapped: false, color: 0x000000 });
 
   const fontTex = []; // canvas textures with text, redrawn once web fonts load
@@ -2248,6 +2339,11 @@
   });
   plaster.t.wrapS = plaster.t.wrapT = T.RepeatWrapping; plaster.t.repeat.set(3, 2);
   const wallMat = std(C.wall, .95, 0, { map: plaster.t });
+  if (!lite) {   // trowelled plaster: soft mottled relief; and a roughness map now, so the scanned plaster later is a texture swap, not a new shader
+    wallMat.normalMap = normalFrom(plaster.c, { size: 256, strength: 3.2, blur: 1.6, repeat: plaster.t.repeat });
+    wallMat.normalScale.set(.7, .7);
+    wallMat.roughnessMap = roughFrom(plaster.c, { size: 128, base: .92, spread: .35, repeat: plaster.t.repeat }); wallMat.roughness = 1;   // the trowel left some patches burnished a little satin
+  }
   const WZ = -.95, OX = .68, OY0 = .97, OY1 = 2.62, TRY = 1.62;   // narrower opening (≈2.7 TV-widths, as the reference) with the transom low enough to read in frame     // the window frames the TV, with curtain and wall either side (reference proportions)
   [[-(3 + OX) / 2, 1.7, 3 - OX, 3.4], [(3 + OX) / 2, 1.7, 3 - OX, 3.4], [0, OY0 / 2, OX * 2, OY0], [0, (OY1 + 3.4) / 2, OX * 2, 3.4 - OY1]]
     .forEach(([x, y, w, h]) => scene.add(put(box(w, h, .1, wallMat), x, y, WZ)));
@@ -2282,6 +2378,10 @@
   const floorMat = new T.MeshPhysicalMaterial({ color: C.floor, map: planks.t, roughness: .62, roughnessMap: floorRough.t, clearcoat: .3, clearcoatRoughness: .35, envMapIntensity: .55 });
   const floor = mesh(new T.PlaneGeometry(12, 10), floorMat, false);
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  if (!lite) {   // the seams sink, the grain and knots ripple under the satin finish
+    floorMat.normalMap = normalFrom(planks.c, { size: 1024, strength: 2.6, blur: .7, repeat: planks.t.repeat });
+    floorMat.normalScale.set(.9, .9);
+  }
   /* close the room so looking around never shows the void */
   const ceiling = mesh(new T.PlaneGeometry(6, 6), wallMat, false); ceiling.rotation.x = Math.PI / 2; scene.add(put(ceiling, 0, 3.4, 2));
   const frontWall = mesh(new T.PlaneGeometry(6, 3.4), wallMat, false); frontWall.rotation.y = Math.PI; scene.add(put(frontWall, 0, 1.7, 4.6));
@@ -2661,7 +2761,8 @@
   curtainGeo.computeVertexNormals();
   const curtainTex = canvasTex(64, 256, g => { g.fillStyle = 'rgb(205,200,190)'; g.fillRect(0, 0, 64, 256); for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .06})`; g.fillRect(Math.random() * 64, Math.random() * 256, 1, 3 + Math.random() * 10); } });
   curtainTex.t.wrapS = curtainTex.t.wrapT = T.RepeatWrapping; curtainTex.t.repeat.set(4, 2);
-  const curtainMat = new T.MeshStandardMaterial({ color: 0xc9b499, map: curtainTex.t, roughness: .95, side: T.DoubleSide, emissive: 0x3a2412, emissiveIntensity: .3 });   // cream linen glowing with the room's warm light (reference curtains read bright)
+  const curtainMat = new (rich ? T.MeshPhysicalMaterial : T.MeshStandardMaterial)(Object.assign({ color: 0xc9b499, map: curtainTex.t, roughness: .95, side: T.DoubleSide, emissive: 0x3a2412, emissiveIntensity: .3 },
+    rich ? { sheen: .8, sheenRoughness: .7, sheenColor: new T.Color(0xfff1dc) } : {}));   // linen: on desktops, a pale sheen where the folds turn away, as light skims the fibres;   // cream linen glowing with the room's warm light (reference curtains read bright)
   const curtainHot = new T.Group(); scene.add(curtainHot);   // both curtains are one thing to click (see the window block by the plant)
   const curtains = [-1, 1].map(s => { const c = mesh(curtainGeo, curtainMat); curtainHot.add(put(c, s * (OX + .16), 1.78, WZ + .14)); c.userData.side = s; return c; });
   const crod = mesh(new T.CylinderGeometry(.012, .012, OX * 2 + 1.7, 12), std(0x2a2522, .4, .6)); crod.rotation.z = Math.PI / 2; scene.add(put(crod, 0, 3.17, WZ + .14));
@@ -2765,7 +2866,7 @@
     palmU.uT.value = reduce ? 0 : t; palmU.uWind.value = .6 + 1.2 * Math.min(1, W.rain) + 1.5 * W.storm;
     palmMat.emissiveIntensity = .4 * d;
     // the fronds' shadows sway across the room too: refresh the shadow maps a few times a second (desktop, by day)
-    if (!reduce && !touchDev && !lite && d > .3 && (++palmTick % 4 === 0)) shadowDirty = Math.max(shadowDirty, 1);
+    if (!reduce && !touchDev && !lite && d > .3 && (++palmTick % 2 === 0)) renderer.shadowMap.needsUpdate = true;   // the sun's map only: the lamp's waits for spot.shadow.needsUpdate
   }
 
   /* ---------- two palms outside the glass: dark against the sunset, swaying, their shadows thrown into the room ----------
@@ -2848,6 +2949,11 @@
   });
   woodTex.t.wrapS = woodTex.t.wrapT = T.RepeatWrapping; woodTex.t.repeat.set(.55, 1.1);
   const woodMat = new T.MeshPhysicalMaterial({ color: 0xcdc2b6, map: woodTex.t, roughness: .62, clearcoat: .42, clearcoatRoughness: .32, envMapIntensity: .5, specularIntensity: .55 });   // a touch darker and less saturated: oiled walnut, not orange   // satin varnish: a soft sheen; the window reflects faintly, not as a white sheet
+  if (!lite) {   // open-pored walnut under a thin clearcoat: the grain and pores read in the window's reflection
+    woodMat.normalMap = normalFrom(woodTex.c, { size: 1024, strength: 3, blur: .6, repeat: woodTex.t.repeat });
+    woodMat.normalScale.set(.85, .85);
+    woodMat.roughnessMap = roughFrom(woodTex.c, { size: 512, base: 1, spread: .25, repeat: woodTex.t.repeat });   // multiplies roughness .62
+  }
   const DY = .775; // desk surface height
   /* ---------- the desk: compact, pushed up to the window like the reference composition ---------- */
   const DZ = -.5;                                   // desk centre (back edge almost at the sill)
@@ -3018,6 +3124,25 @@
     }
   }
   const introTex = canvasTex(640, 480, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 640, 480); });
+  /* the light the screen throws: an average of the picture's colour (as light, so in linear terms) and how bright it is */
+  const TV_CARD = new T.Color(0x5a78ff), TV_SNOW = new T.Color(0xb8c8ff), TV_WARM = new T.Color(0xffb27a);
+  const tvAvg = { t: -1, ok: false, rgb: TV_CARD.clone(), lum: .5 }, tvLit = { rgb: TV_CARD.clone(), lvl: 1 };
+  const tvSmall = document.createElement('canvas'); tvSmall.width = 8; tvSmall.height = 6;
+  const tvSmallG = tvSmall.getContext('2d', { willReadFrequently: true });
+  function sampleScreen() {
+    try {
+      tvSmallG.drawImage(introTex.c, 0, 0, 8, 6);
+      const d = tvSmallG.getImageData(0, 0, 8, 6).data; let r = 0, g = 0, b = 0;
+      const lin = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
+      for (let i = 0; i < d.length; i += 4) { r += lin(d[i]); g += lin(d[i + 1]); b += lin(d[i + 2]); }
+      const n = d.length / 4; r /= n; g /= n; b /= n;
+      const lum = .2126 * r + .7152 * g + .0722 * b, top = Math.max(r, g, b, 1e-4);
+      // the hue of the light, at full strength; a near-black frame keeps the last hue instead of turning grey-green
+      if (top > .01) tvAvg.rgb.setRGB(r / top, g / top, b / top);
+      tvAvg.lum = Math.min(1, Math.sqrt(lum) * 1.4);   // perceptual: a mid-grey frame lights about as much as the channel card
+      tvAvg.ok = true;
+    } catch (e) { tvAvg.ok = false; }   // a video from another site can't be read: keep the old colour
+  }
   // standby LED on the set's bezel: green when on, amber while warming up, a dim red at standby
   const ledMat = new T.MeshBasicMaterial({ color: 0x5dff9a, toneMapped: false });
   const tvLed = new T.Mesh(new T.SphereGeometry(.0034, 12, 10), ledMat); tvb.add(put(tvLed, .168, .046, .1545));
@@ -3663,10 +3788,16 @@
       else if (tvSet.videoOk) drawVideoFrame(introTex.g, 640, 480); else drawIntro(introTex.g, 640, 480, s === 'POWERING_ON' ? 0 : tvSet.introT);
       introTex.t.needsUpdate = true;
     }
-    // the screen lights the room: cool blue for the channel card, warm for the intro, brighter while snow is on
-    const content = s === 'PLAYING_INTRO' || s === 'PAUSED' || s === 'ENDED' ? .55 + .2 * Math.sin(tvSet.introT * 1.3) ** 2 : 1;
-    tvLight.intensity = .9 * power.v * tvSet.glow * (content + .5 * u.uStatic.value);
-    tvLight.color.setHex(0x5a78ff).lerp(new T.Color(0xffb27a), tvSet.warm * .8);
+    // the screen lights the room with what is on it: the picture is averaged 10 times a second (8×6 pixels),
+    // so a bright shot washes the desk in its colour, a dark one lets the room fall back, and a cut flickers across the wall.
+    // The channel card (not drawn into the picture) keeps its cool blue; snow adds its own blue-white.
+    const pictured = live || s === 'GAME';
+    if (pictured && t - tvAvg.t > .1) { tvAvg.t = t; sampleScreen(); }
+    const k = 1 - Math.exp(-dt * 8);   // ease toward the picture over ~1/8 s, as a phosphor would, so it never strobes
+    const target = pictured && tvAvg.ok ? tvAvg.rgb : TV_CARD, lvl = pictured && tvAvg.ok ? .3 + 1.25 * tvAvg.lum : 1;
+    tvLit.rgb.lerp(target, k); tvLit.lvl += (lvl - tvLit.lvl) * k;
+    tvLight.intensity = .9 * power.v * tvSet.glow * (tvLit.lvl + .5 * u.uStatic.value);
+    tvLight.color.copy(tvLit.rgb).lerp(TV_SNOW, Math.min(1, u.uStatic.value)).lerp(TV_WARM, tvSet.warm * .5);
     gMon.material.color.copy(tvLight.color);
   }
   /* (the TV's camera framing, `tv`, is added to the shots below) */
@@ -3760,6 +3891,11 @@
   const MUGX = -.12, MUGZ = DZ + .26;
   const mug = new T.Group(); put(mug, MUGX, DY, MUGZ);
   const ceramic = new T.MeshPhysicalMaterial({ color: 0xa69d91, roughness: .42, clearcoat: .7, clearcoatRoughness: .12 });   // stoneware, not paper-white
+  if (!lite) ceramic.roughnessMap = ceramic.clearcoatRoughnessMap = roughPaint(64, 128, (g, w, h) => {   // the glaze runs and pools: glossier low down, with streaks
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgb(205,205,205)'); gr.addColorStop(.7, 'rgb(150,150,150)'); gr.addColorStop(1, 'rgb(105,105,105)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 40; i++) { const v = 120 + Math.random() * 110 | 0; g.fillStyle = `rgba(${v},${v},${v},.35)`; g.fillRect(Math.random() * w, Math.random() * h * .6, 1 + Math.random() * 2, 10 + Math.random() * 40); }
+  });
   mug.add(put(mesh(new T.CylinderGeometry(.042, .038, .1, 28), ceramic), 0, .05, 0));
   mug.add(put(mesh(new T.CylinderGeometry(.036, .036, .002, 28), std(0x2a160b, .2)), 0, .092, 0));
   const handle = mesh(new T.TorusGeometry(.026, .007, 10, 20, Math.PI), ceramic); handle.rotation.z = -Math.PI / 2; mug.add(put(handle, .042, .05, 0));
@@ -3770,7 +3906,55 @@
   };
   const CUPX = -.74, CUPZ = DZ + .34;   // front-left, cut by the frame edge like the reference's
   const cup = new T.Group(); put(cup, CUPX, DY, CUPZ);
-  cup.add(put(mesh(new T.CylinderGeometry(.038, .034, .1, 22), std(0x2b2f33, .45, .3)), 0, .05, 0));
+  let tumbler = null;
+  if (rich) {
+    /* A heavy glass tumbler that bends what is behind it. three.js's own transmission re-renders the whole room
+       without tone mapping, which needs a second shader for every material (about 20 more to compile on a first
+       visit). Instead the finished frame is copied (one GPU copy, only while the tumbler is on screen) and the glass
+       is drawn over it: each pixel looks up the frame a little to the side, by the surface's slope, with a hint of
+       colour fringing, the faint green of soda-lime glass where it is thick, a Fresnel reflection of the room and
+       the desk lamp's highlight. */
+    const sceneCopy = new T.FramebufferTexture(4, 4, T.RGBAFormat);
+    const gmat = new T.ShaderMaterial({
+      uniforms: { uScene: { value: sceneCopy }, uRes: { value: new T.Vector2(4, 4) }, uLamp: { value: 1 }, uDay: { value: 0 }, uLightV: { value: new T.Vector3() } },
+      vertexShader: `varying vec3 vN; varying vec3 vP;
+        void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * p; }`,
+      fragmentShader: `uniform sampler2D uScene; uniform vec2 uRes; uniform float uLamp, uDay; uniform vec3 uLightV; varying vec3 vN; varying vec3 vP;
+        void main() {
+          vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+          vec3 v = normalize(-vP); float ndv = clamp(dot(n, v), 0., 1.), edge = 1. - ndv;
+          vec2 uv = gl_FragCoord.xy / uRes, off = n.xy * (.006 + .03 * edge * edge);
+          vec3 col = vec3(texture2D(uScene, uv - off * 1.06).r, texture2D(uScene, uv - off).g, texture2D(uScene, uv - off * .94).b);
+          col *= mix(vec3(1.), vec3(.8, .93, .86), edge * edge);              // thicker at the edges: greener, a little darker
+          float F = .04 + .96 * pow(edge, 5.);                                  // Schlick Fresnel, glass (IOR 1.5)
+          vec3 r = reflect(-v, n);
+          vec3 env = mix(vec3(.05, .04, .035), mix(vec3(.55, .38, .24), vec3(.9, .85, .78), uDay), smoothstep(-.2, .8, r.y));   // the room: dark below, lit above
+          vec3 h = normalize(uLightV + v);
+          float spec = pow(max(dot(n, h), 0.), 140.) * 2.2 * uLamp + pow(max(dot(n, h), 0.), 22.) * .12 * uLamp;   // a sharp highlight and its soft halo
+          gl_FragColor = vec4(mix(col, env, F) + spec * vec3(1., .82, .6), 1.);
+        }`,
+      side: T.DoubleSide, toneMapped: false,
+    });
+    const gsc = new T.Scene(), parts = new T.Group(); gsc.add(parts);
+    parts.add(put(new T.Mesh(new T.CylinderGeometry(.038, .034, .1, 48, 1, true), gmat), 0, .05, 0));
+    parts.add(put(new T.Mesh(new T.CylinderGeometry(.0338, .0338, .012, 48), gmat), 0, .006, 0));   // the heavy base
+    const rim = new T.Mesh(new T.TorusGeometry(.0378, .0017, 8, 64), gmat); rim.rotation.x = Math.PI / 2; parts.add(put(rim, 0, .1, 0));
+    put(parts, CUPX, DY, CUPZ);
+    const fr = new T.Frustum(), pm = new T.Matrix4(), ball = new T.Sphere(new T.Vector3(CUPX, DY + .05, CUPZ), .08), buf = new T.Vector2();
+    tumbler = {
+      compile(cam) { renderer.compile(gsc, cam); },
+      draw(cam, lamp, d, lampPos) {
+        pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(pm);
+        if (!fr.intersectsSphere(ball)) return;   // off screen: no copy, no cost
+        renderer.getDrawingBufferSize(buf);
+        if (sceneCopy.image.width !== buf.x || sceneCopy.image.height !== buf.y) { sceneCopy.image.width = buf.x; sceneCopy.image.height = buf.y; sceneCopy.dispose(); }
+        renderer.copyFramebufferToTexture(new T.Vector2(0, 0), sceneCopy);
+        gmat.uniforms.uRes.value.copy(buf); gmat.uniforms.uLamp.value = lamp; gmat.uniforms.uDay.value = d;
+        gmat.uniforms.uLightV.value.copy(lampPos).applyMatrix4(cam.matrixWorldInverse).sub(ball.center.clone().applyMatrix4(cam.matrixWorldInverse)).normalize();
+        const ac = renderer.autoClear; renderer.autoClear = false; renderer.render(gsc, cam); renderer.autoClear = ac;
+      },
+    };
+  } else cup.add(put(mesh(new T.CylinderGeometry(.038, .034, .1, 22), std(0x2b2f33, .45, .3)), 0, .05, 0));   // phones: the plain steel pot
   [[.01, .0, '#E8913C'], [-.012, .008, '#EDE7DC'], [.004, -.012, '#2E6B72']].forEach(([x, z, c], i) => { const p = mesh(new T.CylinderGeometry(.0045, .0045, .15, 8), std(new T.Color(c).getHex(), .5)); p.rotation.set(z * 8, 0, x * 8); cup.add(put(p, x, .1, z)); });
   scene.add(cup);
   const NBX = -.36, NBZ = DZ + .3;   // the open notebook lies front-left, in the lamp's pool
@@ -3822,12 +4006,34 @@
   hotspot(phone, 'contact', 'Phone · <b>Contact</b>');
   const phoneGlow = new T.PointLight(0xEDE7DC, .25, .5, 2); phoneGlow.position.set(PHX, .9, DZ + .37); phoneGlow.visible = !isPhone(); scene.add(phoneGlow);
   /* steam */
-  const puff = canvasTex(64, 64, g => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
-  const steam = [];
-  for (let i = 0; i < 7; i++) {
-    const s = new T.Sprite(new T.SpriteMaterial({ map: puff.t, transparent: true, depthWrite: false, opacity: 0 }));
-    s.userData.o = i / 7; scene.add(s); steam.push(s);
-  }
+  /* steam: a small GPU plume. Each wisp is born at the coffee, rises and slows, widens, curls on a shared
+     slow twist (so the plume sways as one) and fades; the lamp warms it. A sip (steamBoost) lifts it for a moment. */
+  const STEAM_N = lite ? 24 : 64, STEAM_WARM = new T.Color(0xffc896);
+  const steamPts = (() => {
+    const seed = new Float32Array(STEAM_N * 4);
+    for (let i = 0; i < STEAM_N; i++) { seed[i * 4] = i / STEAM_N; seed[i * 4 + 1] = Math.random(); seed[i * 4 + 2] = Math.random(); seed[i * 4 + 3] = Math.random(); }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(new Float32Array(STEAM_N * 3), 3)); geo.setAttribute('seed', new T.BufferAttribute(seed, 4));
+    const mat = new T.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uOrigin: { value: new T.Vector3() }, uLevel: { value: 0 }, uBoost: { value: 0 }, uCol: { value: new T.Color(0xffe2c4) }, uScale: { value: 400 } },
+      vertexShader: `attribute vec4 seed; uniform float uTime, uLevel, uBoost, uScale; uniform vec3 uOrigin; varying float vA;
+        void main() {
+          float k = fract(uTime * (.2 + .06 * seed.z) * (1. + .8 * uBoost) + seed.x);        // this wisp's age, 0 → 1
+          float rise = (1. - (1. - k) * (1. - k)) * (.2 + .1 * uBoost);                          // quick off the cup, slowing as it cools
+          float twist = sin(uTime * .7 + rise * 18.) * .012 + sin(uTime * 1.3 + rise * 31. + seed.y * 6.) * .006;
+          float spread = .004 + k * .02;
+          vec3 p = uOrigin + vec3(twist + (seed.y - .5) * spread * 2., rise, (seed.w - .5) * spread * 2. + cos(uTime * .6 + rise * 14.) * .008);
+          vec4 mv = modelViewMatrix * vec4(p, 1.);
+          gl_PointSize = (.008 + k * .032) * uScale / -mv.z;
+          vA = sin(k * 3.14159) * (1. - k * .4) * uLevel * (.5 + .5 * seed.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `uniform vec3 uCol; varying float vA;
+        void main() { float r = length(gl_PointCoord - .5) * 2.; float a = (1. - r * r) * vA; if (a <= .002) discard; gl_FragColor = vec4(uCol, a * .22); }`,
+      transparent: true, depthWrite: false, toneMapped: false, fog: false,
+    });
+    const pts = new T.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
+    return mat;
+  })();
 
   /* ---------- small things on the desk that each open something: pocket computer (terminal), Walkman (currently building),
      floppy disk (résumé). deskTick runs once a frame for their little animations. ---------- */
@@ -3867,6 +4073,10 @@
   const LTX = -.38, LTZ = DZ - .1;   // left of the set, under the lamp: in plain view from the home shot
   const lt = new T.Group(); put(lt, LTX, DY, LTZ); lt.rotation.y = .3; lt.scale.setScalar(.9);
   const ltAl = std(0x9fa2a5, .36, .85), ltDark = std(0x141517, .55, .2);
+  if (!lite) { ltAl.roughnessMap = roughPaint(256, 256, (g, w, h) => {   // brushed aluminium: fine streaks along the length, so highlights stretch instead of pooling
+    g.fillStyle = 'rgb(150,150,150)'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1400; i++) { const v = 90 + Math.random() * 130 | 0; g.fillStyle = `rgba(${v},${v},${v},.28)`; g.fillRect(Math.random() * w - 40, Math.random() * h, 40 + Math.random() * 180, 1); }
+  }); ltAl.roughness = 1.1; }
   lt.add(put(box(.25, .011, .17, ltAl, .004), 0, .0055, 0));
   lt.add(put(box(.214, .002, .082, ltDark, .001), 0, .0118, .02));                              // keyboard well
   lt.add(put(box(.07, .0015, .045, std(0x86898c, .4, .8), .001), 0, .0114, .066));              // trackpad
@@ -4027,7 +4237,8 @@
   const lampFade = { v: 1 };
   const spot = new T.SpotLight(0xffa458, 0, 2.1, .9, .88, 1.4);   // warm tungsten (the reference's desk zone measures strongly orange-warm)   // tungsten, ~2700 K: amber-white rather than orange
   spot.position.copy(headPos).addScaledVector(aimDir, .05); spot.target.position.copy(aim);
-  spot.castShadow = true; spot.shadow.mapSize.setScalar(lite ? 512 : isPhone() ? 1024 : 2048); spot.shadow.bias = -.0008; spot.shadow.radius = 4;
+  spot.castShadow = true; spot.shadow.autoUpdate = false;   // the lamp's map renders only when asked (spot.shadow.needsUpdate), not with every sun refresh
+  spot.shadow.mapSize.setScalar(lite ? 512 : isPhone() ? 1024 : 2048); spot.shadow.bias = -.0008; spot.shadow.radius = lite ? 1 : isPhone() ? 2 : 3.2;   // ≈ the same penumbra in world size whatever the map size
   scene.add(spot, spot.target);
   const lowBounce = new T.PointLight(0xff9a50, .9, 2.6, 2); lowBounce.position.set(0, .6, -.62); scene.add(lowBounce);   // under the desk, behind the deck's front: lights wall and floor, not the black set   // lamp light bounced off desk and floor: lifts the wall under the desk (the reference's lower frame is warm, not black)
   const warm = new T.PointLight(0xff9a50, 0, 1.5, 2); warm.position.set(-.42, .95, DZ + .25); scene.add(warm);   // the lamp's pool bouncing off the desk, on the lamp's side (the set's face stays dark, lit by its own screen)   // the lamp's bounce off the desk
@@ -4065,8 +4276,55 @@
      otherwise), only blows while the window is open, and is off with reduced motion. It runs in the shaders (two
      uniforms), so it costs nothing per vertex on the CPU. */
   const breeze = { uWind: { value: 0 }, uTime: { value: 0 } };
+  /* Subsurface scattering for thin things (linen, leaves): light that reaches the far side of the surface comes
+     through it, softened and tinted by the material, brightest when you look toward the light (a leaf or a curtain
+     against the sun glows). Added to the diffuse light after three.js's own lighting, for every light in the room. */
+  const SSS_GLSL = `
+    {
+      vec3 sN = geometry.normal, sV = geometry.viewDir, sss = vec3(0.), L, lv; float ld, sa, sh;   // (declared once: the loops below are unrolled into one block)
+      // light gets through a leaf or the linen only where it reaches it: each light's own shadow gates it, as for the lit side.
+      // (Ungated, the low sun lit every leaf and the whole of both curtains from behind, and the curtains blew out to white.)
+      #if NUM_DIR_LIGHTS > 0
+      #pragma unroll_loop_start
+      for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
+        L = directionalLights[ i ].direction; sh = 1.;
+        #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
+        sh = receiveShadow ? getShadow( directionalShadowMap[ i ], directionalLightShadows[ i ].shadowMapSize, directionalLightShadows[ i ].shadowBias, directionalLightShadows[ i ].shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.;
+        #endif
+        sss += directionalLights[ i ].color * mix(.3, 1., sh) * (max(0., dot(-sN, L)) * .5 + pow(max(0., dot(sV, -L)), 2.) * .15);
+      }
+      #pragma unroll_loop_end
+      #endif
+      #if NUM_POINT_LIGHTS > 0
+      #pragma unroll_loop_start
+      for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+        lv = pointLights[ i ].position - geometry.position; ld = length(lv); L = lv / ld;
+        sss += pointLights[ i ].color * getDistanceAttenuation(ld, pointLights[ i ].distance, pointLights[ i ].decay) * (max(0., dot(-sN, L)) * .5 + pow(max(0., dot(sV, -L)), 2.) * .15);
+      }
+      #pragma unroll_loop_end
+      #endif
+      #if NUM_SPOT_LIGHTS > 0
+      #pragma unroll_loop_start
+      for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+        lv = spotLights[ i ].position - geometry.position; ld = length(lv); L = lv / ld;
+        sa = getSpotAttenuation(spotLights[ i ].coneCos, spotLights[ i ].penumbraCos, dot(L, spotLights[ i ].direction));
+        #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )
+        sa *= receiveShadow ? getShadow( spotShadowMap[ i ], spotLightShadows[ i ].shadowMapSize, spotLightShadows[ i ].shadowBias, spotLightShadows[ i ].shadowRadius, vSpotLightCoord[ i ] ) : 1.;
+        #endif
+        sss += spotLights[ i ].color * sa * getDistanceAttenuation(ld, spotLights[ i ].distance, spotLights[ i ].decay) * (max(0., dot(-sN, L)) * .5 + pow(max(0., dot(sV, -L)), 2.) * .15);
+      }
+      #pragma unroll_loop_end
+      #endif
+      reflectedLight.directDiffuse += sss * diffuseColor.rgb * uSSSTint * uSSS;
+    }`;
+  const translucent = (sh, strength, tint) => {
+    if (lite) return;
+    sh.uniforms.uSSS = { value: strength }; sh.uniforms.uSSSTint = { value: tint };
+    sh.fragmentShader = 'uniform float uSSS; uniform vec3 uSSSTint;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + SSS_GLSL);
+  };
   function breezeLeaves(mat) {
     mat.onBeforeCompile = sh => {
+      translucent(sh, .8, new T.Color(1.25, 1.15, .55));   // leaves: light through them turns yellow-green
       Object.assign(sh.uniforms, breeze);
       sh.vertexShader = 'uniform float uWind; uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         float lh = max(position.y - .12, 0.);
@@ -4078,6 +4336,7 @@
     mat.customProgramCacheKey = () => 'desk-breeze-leaves'; mat.needsUpdate = true;
   }
   curtainMat.onBeforeCompile = sh => {
+    translucent(sh, .6, new T.Color(1, .86, .66));   // linen: the window's light comes through warm
     Object.assign(sh.uniforms, breeze);
     sh.vertexShader = 'uniform float uWind; uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       float f = clamp((1.375 - position.y) / 2.75, 0., 1.);
@@ -4204,8 +4463,7 @@
       const dir = aim.clone().sub(c).normalize();
       lampBeam.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.clone().negate());
       lampBeam.position.copy(c).addScaledVector(dir, .3);
-      const mid = c.clone().lerp(aim, .5), oldMid = new T.Vector3(.285, 1.0, .09);
-      dustLamp.position.copy(mid.sub(oldMid));
+      // (the dust is lit from the spot light itself, so it follows the bulb on its own)
     }
   });
   loadModel('potted_plant_02', m => {
@@ -4347,6 +4605,7 @@
     g.fillRect(22, 196, 20, 6);
   });
   const bookGeo = new T.BoxGeometry(1, 1, 1), bookMat = std(0xffffff, .78, 0, { map: spineTex.t });
+  if (!lite) { bookMat.normalMap = normalFrom(spineTex.c, { size: 128, strength: 4, blur: .5 }); bookMat.normalScale.set(.8, .8); }   // raised bands and stamped titles catch the light
   const bookCount = 140, books2 = new T.InstancedMesh(bookGeo, bookMat, bookCount);
   books2.castShadow = books2.receiveShadow = true;
   const m4 = new T.Matrix4(), q = new T.Quaternion(), sc = new T.Vector3(), ps = new T.Vector3(), col = new T.Color();
@@ -4394,7 +4653,10 @@
     for (let i = 0; i < 600; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .08})`; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 1); }
   });
   weave.t.wrapS = weave.t.wrapT = T.RepeatWrapping; weave.t.repeat.set(6, 6);
-  const fabric = hex => std(hex, .95, 0, { map: weave.t });
+  // woven cloth: a velvet-like sheen at grazing angles, the soft bright rim real upholstery has (desktops only)
+  const fabric = hex => rich
+    ? new T.MeshPhysicalMaterial({ color: hex, roughness: .95, map: weave.t, sheen: .75, sheenRoughness: .55, sheenColor: new T.Color(hex).lerp(new T.Color(0xffffff), .22) })
+    : std(hex, .95, 0, { map: weave.t });
   const tealUph = fabric(0x2b4e51), tealUph2 = fabric(0x325a5d), amberUph = fabric(0xa86a35), charcoal = fabric(0x2a2d31);
 
   /* ---- reading corner: armchair ---- */
@@ -4549,7 +4811,7 @@
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: .5, far: 12 });
   sun.shadow.mapSize.setScalar(lite ? 512 : isPhone() ? 1024 : 2048);
-  sun.shadow.bias = -.0005; sun.shadow.normalBias = .02;
+  sun.shadow.bias = -.0005; sun.shadow.normalBias = .02; sun.shadow.radius = lite ? 1 : isPhone() ? 1.3 : 2;   // a low sun through the glass: softer than a noon shadow, crisper than the lamp's
   sun.target.position.set(.1, .5, .6);
   scene.add(sun, sun.target);
   const sky = { day: 0 };
@@ -4772,18 +5034,18 @@
         const u = i / TB, yy = .11 + u * .24, rr = (.118 * (1 - u) + .03 * u) * 1.02, a = u * Math.PI * 2 * 4.3;
         const p = new T.Vector3(TX + Math.cos(a) * rr, DY + yy, TZ + Math.sin(a) * rr), hex = TCOL[i % TCOL.length];
         fest.add(put(new T.Mesh(new T.SphereGeometry(.0045, 8, 6), unlit(hex)), p.x, p.y, p.z));
-        treeBulbs.push({ s: gl(hex, .045, p.x, p.y, p.z), ph: Math.random() * 7, sp: 1 + Math.random() * 2 });
+        treeBulbs.push({ s: gl(hex, .038, p.x, p.y, p.z), ph: Math.random() * 7, sp: 1 + Math.random() * 2 });
       }
       const starS = new T.Shape();
       for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? .011 : .026; i ? starS.lineTo(Math.cos(a) * r, Math.sin(a) * r) : starS.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-      const starM = new T.MeshStandardMaterial({ color: 0xf2c94c, emissive: 0xffc83a, emissiveIntensity: 1.2, metalness: .5, roughness: .3 });
+      const starM = new T.MeshStandardMaterial({ color: 0xf2c94c, emissive: 0xffc83a, emissiveIntensity: .95, metalness: .5, roughness: .3 });
       const starMesh = new T.Mesh(new T.ExtrudeGeometry(starS, { depth: .006, bevelEnabled: true, bevelThickness: .002, bevelSize: .002, bevelSegments: 1 }), starM);
       starMesh.geometry.translate(0, 0, -.003); fest.add(put(starMesh, TX, DY + .385, TZ));
-      const starGlow = gl(0xffd36a, .16, TX, DY + .385, TZ + .01, .8);
-      const treeLight = new T.PointLight(0xffc27a, .45, .9, 2); treeLight.position.set(TX - .05, DY + .22, TZ + .14); scene.add(treeLight);
+      const starGlow = gl(0xffd36a, .135, TX, DY + .385, TZ + .01, .65);
+      const treeLight = new T.PointLight(0xffc27a, .36, .9, 2); treeLight.position.set(TX - .05, DY + .22, TZ + .14); scene.add(treeLight);
       festTick.push(t => {
-        treeBulbs.forEach(b => { b.s.material.opacity = reduce ? .8 : .4 + .5 * (.5 + .5 * Math.sin(t * b.sp + b.ph)); });
-        starMesh.rotation.y = reduce ? 0 : Math.sin(t * .6) * .5; starGlow.material.opacity = reduce ? .8 : .65 + .2 * Math.sin(t * 1.7);
+        treeBulbs.forEach(b => { b.s.material.opacity = reduce ? .6 : .32 + .36 * (.5 + .5 * Math.sin(t * b.sp + b.ph)); });   // a soft twinkle, not a flash
+        starMesh.rotation.y = reduce ? 0 : Math.sin(t * .6) * .5; starGlow.material.opacity = reduce ? .65 : .52 + .14 * Math.sin(t * 1.7);
       });
 
       /* -- two wrapped gifts under it -- */
@@ -4827,7 +5089,15 @@
     gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.12, 'rgba(255,255,255,.95)'); gr.addColorStop(.55, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
   });
-  const beamMat = (hex) => new T.MeshBasicMaterial({ map: beamTex.t, color: hex, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, toneMapped: false, fog: false });
+  const beamMat = (hex, side = T.DoubleSide) => {
+    const m = new T.MeshBasicMaterial({ map: beamTex.t, color: hex, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side, toneMapped: false, fog: false });
+    m.onBeforeCompile = sh => {   // fade out within ~1 m of the camera: no hard edge where the near plane slices the shaft
+      sh.vertexShader = 'varying float vBeamZ;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vBeamZ = -mvPosition.z;');
+      sh.fragmentShader = 'varying float vBeamZ;\n' + sh.fragmentShader.replace('#include <output_fragment>', 'diffuseColor.a *= smoothstep(.3, 1.1, vBeamZ);\n#include <output_fragment>');
+    };
+    m.customProgramCacheKey = () => 'beam-near-fade';
+    return m;
+  };
   const lampBeam = new T.Mesh(new T.CylinderGeometry(.06, .27, .6, 40, 1, true), beamMat(0xffb066));
   lampBeam.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), aimDir.clone().negate());
   lampBeam.position.copy(headPos).addScaledVector(aimDir, .33);
@@ -4835,33 +5105,88 @@
   const winC = new T.Vector3(0, 1.62, -.95), sunAim = new T.Vector3(-.55, .95, 1.35);   // along the low evening sun
   const sunDir = sunAim.clone().sub(winC), sunLen = sunDir.length(); sunDir.normalize();
   const sbGeo = new T.CylinderGeometry(.95, 1.02, sunLen, 4, 1, true); sbGeo.rotateY(Math.PI / 4); sbGeo.scale(1.08, 1, .62);
-  const sunBeam = new T.Mesh(sbGeo, beamMat(0xffb070));
+  const sunBeam = new T.Mesh(sbGeo, beamMat(0xffb070, T.BackSide));   // one layer from inside or out: the far walls of the shaft
   sunBeam.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), sunDir.clone().negate());
   sunBeam.position.copy(winC).addScaledVector(sunDir, sunLen / 2);
   scene.add(sunBeam);
 
-  /* ---------- dust drifting through the light ---------- */
-  function dustCloud(n, min, max, hex, size) {
-    const pos = new Float32Array(n * 3), seed = new Float32Array(n);
-    for (let i = 0; i < n; i++) { pos[i * 3] = min[0] + Math.random() * (max[0] - min[0]); pos[i * 3 + 1] = min[1] + Math.random() * (max[1] - min[1]); pos[i * 3 + 2] = min[2] + Math.random() * (max[2] - min[2]); seed[i] = Math.random() * 100; }
-    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3));
-    const pts = new T.Points(geo, new T.PointsMaterial({ map: glowTex.t, color: hex, size, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, sizeAttenuation: true, toneMapped: false, fog: false }));
-    pts.userData = { base: pos.slice(), seed, min, max };
-    scene.add(pts); return pts;
-  }
-  const dustLamp = dustCloud(isPhone() ? 70 : 140, [-.05, .8, -.2], [.62, 1.2, .38], 0xffd9a8, .012);
-  const dustSun = dustCloud(isPhone() ? 110 : 220, [-1, .6, -.85], [1.1, 2.0, .7], 0xfff3dc, .014);
-  function driftDust(p, t) {
-    const a = p.geometry.attributes.position.array, { base, seed, min, max } = p.userData;
-    for (let i = 0; i < seed.length; i++) {
-      const s = seed[i];
-      a[i * 3] = base[i * 3] + Math.sin(t * .13 + s) * .05;
-      a[i * 3 + 2] = base[i * 3 + 2] + Math.cos(t * .11 + s * 1.3) * .05;
-      let y = base[i * 3 + 1] + ((t * .012 + s * .01) % 1) * .1 - .05 + Math.sin(t * .2 + s) * .02;
-      a[i * 3 + 1] = Math.min(max[1], Math.max(min[1], y));
+  /* ---------- dust drifting through the light: a GPU particle system ----------
+     Every mote's drift is worked out on the graphics card from its seed and the time (no per-frame upload), and each
+     one is lit only where light really passes: inside the desk lamp's cone, or in the shaft of sun or moonlight that
+     comes through the window opening (the mote is traced back toward the sun to see whether it meets the glass).
+     Motes between you and the light shine brightest (forward scattering, as dust in a sunbeam does), and the ones
+     far from the focus swell into soft discs, like bokeh. */
+  const DUST_N = lite ? 110 : isPhone() ? 180 : 490;   // ~30% fewer than at first: a few motes in the light, not a haze
+  const dust = (() => {
+    const pos = new Float32Array(DUST_N * 3), seed = new Float32Array(DUST_N * 4);
+    for (let i = 0; i < DUST_N; i++) {
+      pos[i * 3] = -1.35 + Math.random() * 2.7; pos[i * 3 + 1] = .55 + Math.random() * 1.75; pos[i * 3 + 2] = -.9 + Math.random() * 1.9;
+      seed[i * 4] = Math.random() * 100; seed[i * 4 + 1] = .5 + Math.random(); seed[i * 4 + 2] = Math.random(); seed[i * 4 + 3] = Math.random();
     }
-    p.geometry.attributes.position.needsUpdate = true;
-  }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('seed', new T.BufferAttribute(seed, 4));
+    const mat = new T.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uScale: { value: 400 }, tFocus: { value: null }, uBokeh: { value: 0 },
+        uSpotPos: { value: new T.Vector3() }, uSpotDir: { value: new T.Vector3(0, -1, 0) }, uSpotCos: { value: new T.Vector2(.6, .8) }, uSpotCol: { value: new T.Color(0xffd9a8) },
+        uSunDir: { value: new T.Vector3(0, 0, 1) }, uSunCol: { value: new T.Color(0xfff3dc) }, uWin: { value: new T.Vector4(-OX, OX, OY0, OY1) }, uWinZ: { value: WZ },
+      },
+      vertexShader: `attribute vec4 seed; uniform sampler2D tFocus; uniform float uTime, uScale, uBokeh, uWinZ; uniform vec3 uSpotPos, uSpotDir, uSunDir, uSpotCol, uSunCol; uniform vec2 uSpotCos; uniform vec4 uWin;
+        varying vec3 vCol; varying float vSoft;
+        void main() {
+          float t = uTime * seed.y;
+          // a lazy drift: slow swirls on three axes, plus a slow rise that wraps back to the bottom
+          vec3 p = position + vec3(sin(t * .13 + seed.x) * .06 + sin(t * .31 + seed.x * 2.1) * .02,
+                                   0., cos(t * .11 + seed.x * 1.3) * .06 + cos(t * .27 + seed.x * .7) * .02);
+          p.y = .55 + mod(position.y - .55 + uTime * .006 * (seed.z + .3) + sin(t * .2 + seed.x) * .02, 1.75);
+          // lamp: inside the cone, fading with distance
+          vec3 ls = p - uSpotPos; float ld = length(ls);
+          float lamp = smoothstep(uSpotCos.x, uSpotCos.y, dot(ls / ld, uSpotDir)) * smoothstep(2.1, .2, ld);
+          // sun: follow the ray back to the window wall and see whether it passes through the opening
+          // (the light travels into the room, toward +z; step back along it to the window wall)
+          float sz = max(uSunDir.z, .05);
+          vec3 w = p - uSunDir * ((p.z - uWinZ) / sz);
+          float sun = step(.05, uSunDir.z);
+          sun *= smoothstep(uWin.x - .02, uWin.x + .06, w.x) * smoothstep(uWin.y + .02, uWin.y - .06, w.x) * smoothstep(uWin.z - .02, uWin.z + .06, w.y) * smoothstep(uWin.w + .02, uWin.w - .06, w.y);
+          vec4 mv = modelViewMatrix * vec4(p, 1.);
+          vec3 toEye = normalize(cameraPosition - p);
+          float fl = 1. + 2.5 * pow(max(0., dot(toEye, ls / ld)), 6.);             // looking into the lamp (light heading your way): motes flare
+          float gs = 1. + 1.2 * pow(max(0., dot(toEye, uSunDir)), 6.);             // looking into the sun: a gentle lift, not a sparkle
+          vCol = uSpotCol * lamp * fl + uSunCol * sun * gs;
+          vCol *= (.6 + .8 * seed.w) * .7 * smoothstep(.35, .8, -mv.z);            // some flecks catch more light; none right at the lens
+          float z = -mv.z, uFocus = texture2D(tFocus, vec2(.5)).r;
+          float raw = (.8 + 1.2 * seed.w) * uScale * .0022 / z;
+          float base = clamp(raw, 1.5, 4.);                                          // ~1–2 px at a metre, never a blob up close, never under a pixel
+          vCol *= min(1., raw / base) * min(1., raw / base);                         // a far mote keeps its size but dims: the same light, no twinkle
+          float blur = uBokeh * min(6., 3. * abs(z - uFocus) / max(z, .05));        // out of focus: a wider, fainter disc
+          gl_PointSize = base + blur;
+          vSoft = base / gl_PointSize; vCol *= vSoft * vSoft;                       // the same light spread over a bigger disc
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `varying vec3 vCol; varying float vSoft;
+        void main() {
+          vec2 c = gl_PointCoord - .5; float r = length(c) * 2.;
+          float a = mix(smoothstep(1., .7, r), 1. - r * r, vSoft);                 // sharp mote: a round fleck; bokeh: a flat disc with a soft rim
+          if (a <= 0.) discard;
+          gl_FragColor = vec4(vCol * a, 1.);
+        }`,
+      transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false, fog: false,
+    });
+    const pts = new T.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
+    const v = new T.Vector3();
+    return {
+      update(t, lampOn, d) {
+        const U = mat.uniforms; U.uTime.value = reduce ? 0 : t;
+        U.uSpotPos.value.copy(spot.position); U.uSpotDir.value.copy(spot.target.position).sub(spot.position).normalize();
+        U.uSpotCos.value.set(Math.cos(spot.angle * 1.05), Math.cos(spot.angle * (1 - spot.penumbra * .8)));
+        U.uSpotCol.value.setHex(0xffd9a8).multiplyScalar(.75 * lampOn);
+        v.copy(sun.position).sub(sun.target.position).normalize(); U.uSunDir.value.copy(v).negate();   // the direction the light travels
+        U.uSunCol.value.setHex(0xfff3dc).multiplyScalar(.85 * d + .25 * (1 - d) * .4);               // moonlight lifts a few motes at night
+        U.uScale.value = renderer.domElement.height;
+        if (post) { U.uBokeh.value = 1; U.tFocus.value = post.focusTex(); }
+      },
+    };
+  })();
+
 
   /* ---------- camera shots ---------- */
   const SHOTS = {
@@ -5137,6 +5462,199 @@
   let tvPrevT = 0;
   let paused = false, lastScreen = 0, lastPhone = 0, lastRain = 0, lastClock = 0, lampLevel = 0, deskPrevT = 0;
   const camOff = new T.Vector3(), camAt = new T.Vector3(), fwd = new T.Vector3(), lookPt = new T.Vector3(), sph = new T.Spherical();
+  /* Film grain, drawn on the GPU over the finished frame instead of a flat noise image on top of the page.
+     Each pixel's grain is a soft, two-scale value noise that changes 24 times a second, like film frames.
+     It multiplies the picture (2 × grain × colour), so blacks stay black, the grain shows most in the mid-tones
+     and it follows the light: a little finer and lighter by day, heavier at night, as on a high-ISO film.
+     Phones get a slow, gentle drift (fast full-screen grain reads as flicker there), reduced motion a still grain,
+     and the lite scene none. */
+  const grain = (() => {
+    const mat = new T.ShaderMaterial({
+      uniforms: { uSeed: { value: 0 }, uAmp: { value: .05 }, uScale: { value: 1 } },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+      fragmentShader: `
+        uniform float uSeed, uAmp, uScale;
+        float hash(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }   // no visible pattern
+        float vnoise(vec2 p) {   // smooth value noise: soft clumps, like silver grains
+          vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        }
+        void main() {
+          vec2 o = vec2(uSeed * 131.7, uSeed * 71.3);
+          // soft clumps only, about 2.5 CSS px across, in two sizes. (A sharp one-value-per-pixel layer used to sit on
+          // top: re-rolled 24 times a second, it read as glitter on crisp screens.)
+          float n = (vnoise(gl_FragCoord.xy / (2.5 * uScale) + o) - .5) * .8 + (vnoise(gl_FragCoord.xy / (5. * uScale) + o.yx) - .5) * .5;
+          gl_FragColor = vec4(vec3(.5 + n * uAmp), 1.);   // after the blend: colour × (1 + 2·n·uAmp)
+        }`,
+      depthTest: false, depthWrite: false, toneMapped: false,
+      blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.DstColorFactor, blendDst: T.SrcColorFactor,   // = 2·src·dst
+    });
+    const quad = new T.Mesh(new T.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
+    const sc = new T.Scene(); sc.add(quad);
+    const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const fps = reduce ? 0 : coarse ? 3 : 24;
+    const off = new URLSearchParams(location.search).get('grain') === '0';   // ?grain=0: no grain (for clean review screenshots)
+    let frame = -1, shown = false;
+    return {
+      compile() { renderer.compile(sc, cam); },
+      draw(t, d) {
+        if (lite || off) { if (shown) { root.classList.remove('gl-grain'); shown = false; } return; }
+        const f = fps ? Math.floor(t * fps) : 0;
+        if (f !== frame) { frame = f; mat.uniforms.uSeed.value = f % 997; }
+        mat.uniforms.uAmp.value = (.02 + .035 * (1 - d)) * (coarse ? .75 : 1);   // all but invisible by day (it read as grit in the bright window), a touch at night
+        mat.uniforms.uScale.value = renderer.getPixelRatio();   // grain is sized in CSS pixels, whatever the resolution
+        const ac = renderer.autoClear; renderer.autoClear = false;
+        renderer.render(sc, cam);
+        renderer.autoClear = ac;
+        if (!shown) { root.classList.add('gl-grain'); shown = true; }   // the CSS grain bows out
+      },
+    };
+  })();
+  /* Depth of field and bloom (desktops): a lens finish on the finished frame.
+     - The frame is copied (one GPU copy) and a half-size depth image is drawn with a single depth shader, so the
+       room's own materials need no second shader (rendering them into a texture would compile one more of each).
+     - Depth of field: each pixel's blur (its circle of confusion) grows with its distance from the focus, which
+       follows what the camera looks at, eased like a focus puller. The blur gathers 24 taps on a golden-angle
+       spiral and only takes taps that are themselves at least that blurry, so sharp things never bleed into a
+       soft background.
+     - Bloom: what is brighter than the paper-white of the frame (screens, bulbs, fairy lights, the low sun) is
+       picked out at quarter size, blurred twice and added back, so emissive things glow onto what is around them.
+     ?dof=0 turns it off. */
+  const post = (() => {
+    if (!rich || /[?&]dof=0\b/.test(location.search)) return null;
+    const quad = new T.Mesh(new T.PlaneGeometry(2, 2)); quad.frustumCulled = false;
+    const qsc = new T.Scene(); qsc.add(quad); const qcam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
+    const frame = new T.FramebufferTexture(4, 4, T.RGBAFormat); frame.minFilter = frame.magFilter = T.LinearFilter;
+    const rt = (w, h) => new T.WebGLRenderTarget(w, h, { depthBuffer: false });
+    const depthRT = new T.WebGLRenderTarget(4, 4); depthRT.texture.minFilter = depthRT.texture.magFilter = T.NearestFilter;
+    const bloomA = rt(4, 4), bloomB = rt(4, 4);
+    const focusRT = [0, 1].map(() => new T.WebGLRenderTarget(1, 1, { depthBuffer: false, type: T.HalfFloatType, minFilter: T.NearestFilter, magFilter: T.NearestFilter }));
+    let fi = 0;
+    const aoA = rt(4, 4), aoB = rt(4, 4);
+    const depthMat = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
+    const pass = (fs, uniforms) => new T.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader: fs, depthTest: false, depthWrite: false, toneMapped: false });
+    const bright = pass(`uniform sampler2D tSrc; uniform float uKnee; uniform vec2 uPx; varying vec2 vUv;
+      void main() {   // four taps a quarter-pixel apart: a small light never falls between samples and flickers
+        vec3 c = (texture2D(tSrc, vUv + uPx * vec2(-1., -1.)).rgb + texture2D(tSrc, vUv + uPx * vec2(1., -1.)).rgb + texture2D(tSrc, vUv + uPx * vec2(-1., 1.)).rgb + texture2D(tSrc, vUv + uPx * vec2(1., 1.)).rgb) * .25;
+        float l = max(c.r, max(c.g, c.b));
+        float w = smoothstep(uKnee, 1., l);                       // only the hottest pixels: near-clipped highlights
+        gl_FragColor = vec4(c * w, 1.); }`, { tSrc: { value: frame }, uKnee: { value: .8 }, uPx: { value: new T.Vector2() } });
+    const blur = pass(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
+      void main() { vec3 c = texture2D(tSrc, vUv).rgb * .227;
+        c += (texture2D(tSrc, vUv + uDir * 1.385).rgb + texture2D(tSrc, vUv - uDir * 1.385).rgb) * .316;
+        c += (texture2D(tSrc, vUv + uDir * 3.231).rgb + texture2D(tSrc, vUv - uDir * 3.231).rgb) * .07;
+        gl_FragColor = vec4(c, 1.); }`, { tSrc: { value: null }, uDir: { value: new T.Vector2() } });
+    // autofocus, like a camera's centre point: the depth just below the middle of the frame (where the TV sits in the
+    // home shot), nearest of five taps so a thin gap doesn't throw focus to the wall, eased toward over ~1/3 s
+    const af = pass(`#include <packing>
+      uniform sampler2D tDepth, tPrev; uniform float uNear, uFar, uK; varying vec2 vUv;
+      float viewDist(vec2 uv) { return -perspectiveDepthToViewZ(unpackRGBAToDepth(texture2D(tDepth, uv)), uNear, uFar); }
+      void main() {
+        vec2 c = vec2(.5, .44);
+        float z = min(min(viewDist(c), min(viewDist(c + vec2(.03, 0.)), viewDist(c - vec2(.03, 0.)))), min(viewDist(c + vec2(0., .03)), viewDist(c - vec2(0., .03))));
+        float prev = texture2D(tPrev, vec2(.5)).r;
+        gl_FragColor = vec4(prev <= 0. ? z : mix(prev, z, uK), 0., 0., 1.);
+      }`, { tDepth: { value: depthRT.texture }, tPrev: { value: null }, uNear: { value: camera.near }, uFar: { value: camera.far }, uK: { value: 1 } });
+    /* ambient occlusion, screen-space: for each pixel, 12 nearby points of the depth image are checked against the
+       surface's slope (rebuilt from the depth); the ones that rise above it within ~12 cm shade it, as creases,
+       corners and the gaps under objects gather less light. Half size, then blurred; far things are left alone. */
+    const aoPass = pass(`#include <packing>
+      uniform sampler2D tDepth; uniform mat4 uProj, uProjInv; uniform vec2 uPx; uniform float uNear, uFar, uRadius, uTime; varying vec2 vUv;
+      float dep(vec2 uv) { return unpackRGBAToDepth(texture2D(tDepth, uv)); }
+      vec3 viewPos(vec2 uv, float d) {
+        float vz = perspectiveDepthToViewZ(d, uNear, uFar);
+        float cw = uProj[2][3] * vz + uProj[3][3];
+        return (uProjInv * (vec4(vec3(uv, d) * 2. - 1., 1.) * cw)).xyz;
+      }
+      void main() {
+        float d = dep(vUv); if (d >= .9999) { gl_FragColor = vec4(1.); return; }
+        vec3 P = viewPos(vUv, d);
+        vec3 N = normalize(cross(viewPos(vUv + vec2(uPx.x, 0.), dep(vUv + vec2(uPx.x, 0.))) - P, viewPos(vUv + vec2(0., uPx.y), dep(vUv + vec2(0., uPx.y))) - P));
+        float rs = uRadius * uProj[1][1] * .5 / -P.z;                          // the world radius, in screen units
+        float occ = 0., ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.283;   // interleaved gradient noise: an even spin the blur fully smooths
+        for (int i = 0; i < 12; i++) {
+          float fi = float(i) + .5, r = sqrt(fi / 12.) * rs, a = ang + fi * 2.39996;
+          vec2 uv = vUv + vec2(cos(a) * uPx.x / uPx.y, sin(a)) * r;   // (x scaled by height/width: a round disc on screen)
+          vec3 S = viewPos(uv, dep(uv)), v = S - P; float l = length(v);
+          occ += max(0., dot(N, v / l) - .12) * smoothstep(uRadius * 1.6, uRadius * .4, l);
+        }
+        float ao = 1. - occ / 12. * 1.9;
+        ao = mix(1., clamp(ao, 0., 1.), smoothstep(7., 3., -P.z));             // fade out with distance: the city needs none
+        gl_FragColor = vec4(vec3(ao), 1.);
+      }`, { tDepth: { value: depthRT.texture }, uProj: { value: new T.Matrix4() }, uProjInv: { value: new T.Matrix4() }, uPx: { value: new T.Vector2() },
+          uNear: { value: camera.near }, uFar: { value: camera.far }, uRadius: { value: .12 }, uTime: { value: 0 } });
+    aoPass.extensions = { derivatives: true };
+    const comp = pass(`#include <packing>
+      uniform sampler2D tFrame, tDepth, tBloom, tFocus, tAO; uniform vec2 uPx; uniform float uAperture, uMaxR, uNear, uFar, uBloom;
+      varying vec2 vUv;
+      float viewDist(vec2 uv) { return -perspectiveDepthToViewZ(unpackRGBAToDepth(texture2D(tDepth, uv)), uNear, uFar); }
+      float uFocus;
+      float coc(float z) { return min(uMaxR, uAperture * abs(z - uFocus) / max(z, .001)); }   // thin lens, in pixels
+      void main() {
+        uFocus = texture2D(tFocus, vec2(.5)).r;
+        float r = coc(viewDist(vUv));
+        vec3 sum = texture2D(tFrame, vUv).rgb; float wsum = 1.;
+        if (r > .6) {
+          for (int i = 1; i < 24; i++) {
+            float fi = float(i), rr = sqrt(fi / 24.) * r, a = fi * 2.39996;
+            vec2 o = vec2(cos(a), sin(a)) * rr * uPx;
+            float w = clamp(coc(viewDist(vUv + o)) - rr + 1., 0., 1.);   // a tap counts only if it is blurry enough to reach here
+            sum += texture2D(tFrame, vUv + o).rgb * w; wsum += w;
+          }
+        }
+        vec3 col = sum / wsum;
+        float ao = texture2D(tAO, vUv).r, lum = max(col.r, max(col.g, col.b));
+        col *= mix(ao, 1., smoothstep(.65, 1., lum));                          // occlusion shades the dim light, not lamps and screens
+        col += texture2D(tBloom, vUv).rgb * uBloom;
+        gl_FragColor = vec4(col, 1.);
+      }`, { tFrame: { value: frame }, tDepth: { value: depthRT.texture }, tBloom: { value: bloomB.texture }, tFocus: { value: null }, tAO: { value: null }, uPx: { value: new T.Vector2() },
+          uAperture: { value: 6 }, uMaxR: { value: 9 }, uNear: { value: camera.near }, uFar: { value: camera.far }, uBloom: { value: .5 } });
+    const buf = new T.Vector2(), clear = new T.Color(), hidden = [];
+    let lastList = -1e9, w = 0, h = 0;
+    const run = (mat, target) => { quad.material = mat; renderer.setRenderTarget(target); renderer.render(qsc, qcam); };
+    return {
+      focusTex: () => focusRT[fi].texture,
+      compile() { [bright, blur, comp, af, aoPass].forEach(m => { quad.material = m; renderer.compile(qsc, qcam); }); scene.overrideMaterial = depthMat; renderer.compile(scene, camera); scene.overrideMaterial = null; },
+      draw(t, d) {
+        renderer.getDrawingBufferSize(buf);
+        if (buf.x !== w || buf.y !== h) {
+          w = buf.x; h = buf.y; frame.image.width = w; frame.image.height = h; frame.dispose();
+          depthRT.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); aoA.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); aoB.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); bloomA.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); bloomB.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
+        }
+        renderer.copyFramebufferToTexture(new T.Vector2(0, 0), frame);
+        // depth: the solid things only (sprites, points and see-through layers write no depth on screen, so not here either)
+        if (t - lastList > 2) { lastList = t; hidden.length = 0; scene.traverse(o => { const m = o.material; if (o.isSprite || o.isPoints || o.isLine || (m && !Array.isArray(m) && (m.transparent && !m.depthWrite || m.colorWrite === false))) hidden.push(o); }); }
+        const vis = hidden.map(o => o.visible); hidden.forEach(o => { o.visible = false; });
+        const bg = scene.background, ac = renderer.autoClear, ca = renderer.getClearAlpha(); renderer.getClearColor(clear);
+        scene.background = null; scene.overrideMaterial = depthMat; renderer.setClearColor(0xffffff, 1); renderer.autoClear = true;
+        renderer.setRenderTarget(depthRT); renderer.render(scene, camera);
+        scene.overrideMaterial = null; scene.background = bg; renderer.setClearColor(clear, ca);
+        hidden.forEach((o, i) => { o.visible = vis[i]; });
+        // ambient occlusion at half size, then a light blur (the per-pixel spin turns into smooth shading)
+        { const A = aoPass.uniforms; A.uProj.value.copy(camera.projectionMatrix); A.uProjInv.value.copy(camera.projectionMatrixInverse); A.uPx.value.set(1 / aoA.width, 1 / aoA.height);
+          run(aoPass, aoA);
+          blur.uniforms.tSrc.value = aoA.texture; blur.uniforms.uDir.value.set(1 / aoA.width, 0); run(blur, aoB);
+          blur.uniforms.tSrc.value = aoB.texture; blur.uniforms.uDir.value.set(0, 1 / aoA.height); run(blur, aoA);
+          comp.uniforms.tAO.value = aoA.texture; }
+        // bloom at quarter size: bright pass, then a horizontal and a vertical blur, twice (wider and softer)
+        bright.uniforms.uPx.value.set(1 / w, 1 / h); run(bright, bloomA);
+        blur.uniforms.tSrc.value = bloomA.texture; blur.uniforms.uDir.value.set(1 / bloomA.width, 0); run(blur, bloomB);
+        blur.uniforms.tSrc.value = bloomB.texture; blur.uniforms.uDir.value.set(0, 1 / bloomA.height); run(blur, bloomA);
+        blur.uniforms.tSrc.value = bloomA.texture; blur.uniforms.uDir.value.set(2 / bloomA.width, 0); run(blur, bloomB);
+        blur.uniforms.tSrc.value = bloomB.texture; blur.uniforms.uDir.value.set(0, 2 / bloomA.height); run(blur, bloomA);
+        comp.uniforms.tBloom.value = bloomA.texture;
+        // autofocus: ease the stored focus toward the depth at the centre (ping-pong, so it is read and written on the GPU)
+        af.uniforms.tPrev.value = focusRT[fi].texture; af.uniforms.uK.value = Math.min(1, dtPost(t) * 3.5);
+        fi = 1 - fi; run(af, focusRT[fi]);
+        const U = comp.uniforms; U.uPx.value.set(1 / w, 1 / h); U.tFocus.value = focusRT[fi].texture;
+        U.uAperture.value = 3.6 * h / 900; U.uMaxR.value = 7 * h / 900;   // a gentle lens: the same look at any resolution
+        U.uBloom.value = .4 - .22 * d;                                  // the night glows more: bright points against the dark
+        renderer.autoClear = false; run(comp, null); renderer.autoClear = ac;
+      },
+    };
+  })();
+  let postT = 0; const dtPost = t => { const dt = Math.max(0, Math.min(.1, t - postT)); postT = t; return dt; };
   function render() {
     const t = clock.getElapsedTime();
     // gentle parallax toward the pointer
@@ -5268,25 +5786,23 @@
     gDusk.material.opacity = .5 * (1 - d);
     gNoon.material.opacity = .6 * d;
     lampBeam.material.opacity = .085 * lampOn * fl;
-    sunBeam.material.opacity = .085 * d;
-    dustLamp.material.opacity = .75 * lampOn;
-    dustSun.material.opacity = .85 * d;
-    if (!reduce) { driftDust(dustLamp, t); driftDust(dustSun, t); }
+    sunBeam.material.opacity = .11 * d;   // one layer now (was two seen from outside): a little more each, still a haze
+    dust.update(t, lampOn, d);
     rainPane.material.opacity = .62 * Math.min(1, W.rain) * (1 - .35 * d);   // drops on the glass follow the weather, day or night
     rainPane.visible = W.rain > .02;
     if (rainPane.visible && t - lastRain > .06) { rain.draw(reduce ? 0 : t); lastRain = t; }
     // steam
-    steam.forEach(s => {
-      const k = reduce ? .4 : ((t * .22 + s.userData.o) % 1);
-      s.position.set(MUGX + Math.sin(k * 6 + s.userData.o * 9) * .018, DY + .11 + k * .22, MUGZ);
-      const sc = .035 + k * .07; s.scale.set(sc, sc, sc);
-      s.material.opacity = Math.sin(k * Math.PI) * .22 * Math.max(lampLevel, .5 * steamBoost) * (1 - d * .5) * (1 + 1.6 * steamBoost);
-    });
+    { const U = steamPts.uniforms; U.uTime.value = reduce ? 4 : t; U.uOrigin.value.set(MUGX, DY + .105, MUGZ); U.uBoost.value = steamBoost;
+      U.uLevel.value = .55 * Math.max(lampLevel, .5 * steamBoost) * (1 - d * .5) * (1 + 1.2 * steamBoost); U.uScale.value = renderer.domElement.height;
+      U.uCol.value.setHex(0xe8e4de).lerp(STEAM_WARM, lampLevel * (1 - d) * .6); }
     if (!reduce) figBody.rotation.y = Math.sin(t * .45) * .42;   // turntable sway
     if (tip.classList.contains('on') && pointer.in) tip.style.transform = `translate(${pointer.x + 16}px, ${pointer.y + 18}px)`;
-    if (shadowDirty > 0) { renderer.shadowMap.needsUpdate = true; shadowDirty--; }
+    if (shadowDirty > 0) { renderer.shadowMap.needsUpdate = spot.shadow.needsUpdate = true; shadowDirty--; }
     renderLive(t, d);
     renderer.render(scene, camera);
+    if (tumbler) tumbler.draw(camera, lampLevel * power.v, d, spot.position);
+    if (post) post.draw(t, d);
+    grain.draw(t, d);
   }
   /* adaptive quality: watch real frame times and trade resolution for smoothness (and back) */
   const maxDpr = Math.min(devicePixelRatio || 1, lite ? 1.5 : 2);
@@ -5296,6 +5812,7 @@
   /* lite scene: hide the lights that only add subtle bounce, use cheaper shadows; materials recompile for the new light count */
   function applyLite() {
     lite = true; root.classList.add('lite3d');
+    [wallMat, floorMat, woodMat, bookMat].forEach(m => { m.normalMap = null; });   // the generated relief is the first thing a weak GPU can do without
     [lowBounce, flampLight, slampLight].forEach(l => { l.visible = false; });
     renderer.shadowMap.type = T.PCFShadowMap;
     [spot, sun].forEach(l => { l.shadow.mapSize.setScalar(512); if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } });
@@ -5657,7 +6174,7 @@
         .add(flicker, .8)
         .to(power, { v: 1, duration: .9, ease: 'power2.out', onUpdate: applyPower }, 3.6)
         .add(() => body.classList.add('ready'), 6)
-        .add(() => G.to(hot.map(g => g.scale), { x: 1.07, y: 1.07, z: 1.07, duration: .3, ease: 'power2.out', yoyo: true, repeat: 1, stagger: .12 }), 6.8);
+        .add(() => G.to(hot.filter(g => !g.userData.hot.still).map(g => g.scale), { x: 1.07, y: 1.07, z: 1.07, duration: .3, ease: 'power2.out', yoyo: true, repeat: 1, stagger: .12 }), 6.8);
       return;
     }
     const shotQ = new URLSearchParams(location.search).get('shot');   // ?shot=name jumps straight to a framing (used for review screenshots)
@@ -5682,7 +6199,7 @@
       .add(flicker, 3.0)
       .to(power, { v: 1, duration: .9, ease: 'power2.out', onUpdate: applyPower }, 5.6)
       .add(() => body.classList.add('ready'), 8.2)
-      .add(() => G.to(hot.map(g => g.scale), { x: 1.07, y: 1.07, z: 1.07, duration: .3, ease: 'power2.out', yoyo: true, repeat: 1, stagger: .12 }), 8.2);
+      .add(() => G.to(hot.filter(g => !g.userData.hot.still).map(g => g.scale), { x: 1.07, y: 1.07, z: 1.07, duration: .3, ease: 'power2.out', yoyo: true, repeat: 1, stagger: .12 }), 8.2);
   }
 
   room = {
@@ -5727,7 +6244,7 @@
     scanSurface(woodMat, 'walnut_veneer', { repeat: new T.Vector2(.46, 1), rotate: Math.PI / 2, roughness: .9, normal: .5 });   // the scan's grain runs vertically: turn it to run along the desk
     scanSurface(wallMat, 'painted_plaster_wall', { roughness: 1, normal: .6 });
     // crisper desk-lamp shadows: the shadow map renders only when the light changes, so the bigger map costs little
-    spot.shadow.mapSize.setScalar(4096); if (spot.shadow.map) { spot.shadow.map.dispose(); spot.shadow.map = null; }
+    spot.shadow.mapSize.setScalar(4096); spot.shadow.radius = 5.5; if (spot.shadow.map) { spot.shadow.map.dispose(); spot.shadow.map = null; }   // twice the texels: a bit under twice the radius keeps the edge as soft, but finer
     shadowDirty = Math.max(shadowDirty, 2);
   }
 
@@ -5740,11 +6257,40 @@
   const fontsReady = document.fonts && document.fonts.load
     ? Promise.all(['800 30px Syne', '500 16px Sora', '20px "JetBrains Mono"'].map(f => document.fonts.load(f))).catch(() => {})
     : Promise.resolve();
+  /* On a first visit the graphics driver compiles a shader for every kind of surface before the room's first frame.
+     On some laptops (Intel graphics on Windows) that takes 10–20 s and blocks the page. Doing it here, behind a
+     message, keeps the opening and the camera move smooth, and the start guard doesn't take it for a hang.
+     The browser keeps the compiled shaders, so the next visit is much quicker. */
+  function warmShaders() {
+    return new Promise(done => {
+      const msg = loader.querySelector('p.msg');
+      loader.classList.remove('titled', 'gone', 'under-city');
+      loader.classList.add('warming');
+      msg.textContent = 'Preparing the 3D desk';
+      let ran = false;
+      const go = () => {
+        if (ran) return; ran = true;
+        try {
+          renderer.compile(scene, camera); grain.compile(); if (tumbler) tumbler.compile(camera); if (post) post.compile();
+          renderer.shadowMap.needsUpdate = spot.shadow.needsUpdate = true; render();   // one frame behind the loader builds what compile() can't reach: the shadow passes and the TV's screens
+        } catch (e) { /* the first frame compiles whatever is left */ }
+        restartGuard(15000);
+        loader.classList.remove('warming');
+        done();
+      };
+      requestAnimationFrame(() => requestAnimationFrame(go));   // two frames, so the message is on screen before the page blocks
+      setTimeout(go, 400);                                     // a background tab gets no frames: go anyway
+    });
+  }
   Promise.race([Promise.all([fontsReady, cityReady]), new Promise(r => setTimeout(r, 3000))]).then(() => {
     fontTex.forEach(s => s.draw(0)); // redraw text now that fonts are in
-    requestAnimationFrame(loop);
-    if (!mode3d) { loader.classList.add('gone'); lampLevel = 1; power.v = 1; applyPower(); setTextMode(true); body.classList.add('ready'); return; }
-    if (cityDone) cityDone.then(() => { if (!failed3d) { startLive(); intro(true); } }); else { startLive(); intro(); }
+    if (!mode3d) { requestAnimationFrame(loop); loader.classList.add('gone'); lampLevel = 1; power.v = 1; applyPower(); setTextMode(true); body.classList.add('ready'); return; }
+    // with the city opening, prepare once it has ended (the screen is dark then); otherwise straight away
+    (cityDone || Promise.resolve()).then(() => failed3d ? null : warmShaders().then(() => {
+      if (failed3d) return;
+      requestAnimationFrame(loop);
+      startLive(); intro(!!cityDone);
+    }));
   });
 })();
 </script>

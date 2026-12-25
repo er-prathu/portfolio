@@ -60,3 +60,109 @@ test('the lab labels every simulation and never claims production access', () =>
   assert.match(lab, /no database server is connected/);
   assert.match(lab, /runs in the visitor's browser on sample data/i);
 });
+
+test('the 3D start: shaders are prepared before the first frame, and a slow GPU is not taken for a hang', () => {
+  const warm = html.slice(html.indexOf('function warmShaders()'), html.indexOf('function warmShaders()') + 1400);
+  assert.match(warm, /renderer\.compile\(scene, camera\)/, 'every shader compiles up front');
+  assert.match(warm, /restartGuard\(\d+\)/, 'the start guard restarts once the slow part is over');
+  assert.match(warm, /setTimeout\(go, \d+\)/, 'a background tab still gets past it');
+  assert.match(html, /Preparing the 3D desk/);
+  assert.match(html, /const startGuard = \(\) => \{ if \(cityActive \|\| document\.hidden\)/, 'no time-out while the opening plays or the tab is hidden');
+  // the room's loop starts only after the shaders are ready
+  const start = html.slice(html.indexOf('Promise.race([Promise.all([fontsReady, cityReady])'));
+  assert.ok(start.indexOf('warmShaders().then') < start.indexOf('requestAnimationFrame(loop);\n      startLive()'.replace('\n', html.includes('\r\n') ? '\r\n' : '\n')));
+});
+
+test('film grain: drawn on the GPU over each frame, calm on phones, still with reduced motion, off in lite', () => {
+  const g = html.slice(html.indexOf('const grain = (() => {'), html.indexOf('function render() {'));
+  assert.ok(g.length > 200, 'the grain pass exists');
+  assert.match(g, /blendSrc: T\.DstColorFactor, blendDst: T\.SrcColorFactor/, 'it multiplies the picture, so blacks stay black');
+  assert.match(g, /const fps = reduce \? 0 : coarse \? 3 : 24;/);
+  assert.match(g, /if \(lite \|\| off\)/);
+  assert.match(html, /grain\.draw\(t, d\);/, 'drawn after the scene');
+  assert.match(html, /renderer\.compile\(scene, camera\); grain\.compile\(\);/, 'its shader is prepared with the rest');
+  assert.match(html, /html\.gl-grain \.grain \{ display: none; \}/, 'the CSS grain bows out once the GPU grain runs');
+});
+
+test('normal maps generated from the painted textures: every device but lite gets relief, and the scans swap in without a new shader', () => {
+  assert.match(html, /function normalFrom\(src, \{/, 'the generator exists');
+  for (const m of ['wallMat', 'floorMat', 'woodMat', 'bookMat']) assert.match(html, new RegExp(m + '\\.normalMap = normalFrom\\('), m + ' gets a generated normal map');
+  // the scanned wall and desk bring a roughness map: the painted ones have one too, so the swap keeps the same shader
+  assert.match(html, /wallMat\.roughnessMap = roughFrom\(/);
+  assert.match(html, /woodMat\.roughnessMap = roughFrom\(/);
+  assert.match(html, /\[wallMat, floorMat, woodMat, bookMat\]\.forEach\(m => \{ m\.normalMap = null; \}\)/, 'lite drops them');
+});
+
+test('the TV lights the room with what is on screen', () => {
+  const f = html.slice(html.indexOf('function sampleScreen()'), html.indexOf('function sampleScreen()') + 1200);
+  assert.match(f, /drawImage\(introTex\.c, 0, 0, 8, 6\)/, 'the picture is averaged on a tiny canvas');
+  assert.match(f, /catch \(e\) \{ tvAvg\.ok = false; \}/, 'an unreadable video keeps the old light');
+  assert.match(html, /if \(pictured && t - tvAvg\.t > \.1\) \{ tvAvg\.t = t; sampleScreen\(\); \}/, '10 times a second, only while a picture shows');
+  assert.match(html, /tvLit\.rgb\.lerp\(target, k\)/, 'eased, so cuts never strobe');
+});
+
+test('PBR, soft shadows and glass: richer on desktops, no extra shader per material', () => {
+  assert.match(html, /const rich = !lite && !touchDev/);
+  assert.match(html, /renderer\.shadowMap\.type = T\.PCFShadowMap;/, 'PCF, so each light’s radius is used');
+  assert.match(html, /spot\.shadow\.radius = lite \? 1 : isPhone\(\) \? 2 : 3\.2;/);
+  assert.match(html, /sun\.shadow\.radius = /);
+  assert.match(html, /sheen: \.75, sheenRoughness: \.55/, 'upholstery sheen');
+  assert.match(html, /rich \? \{ sheen: \.8, sheenRoughness: \.7/, 'linen sheen');
+  // the glass copies the frame instead of three.js transmission (which needs a second shader for every material)
+  assert.doesNotMatch(html, /transmission: 1/);
+  assert.match(html, /renderer\.copyFramebufferToTexture\(new T\.Vector2\(0, 0\), sceneCopy\)/);
+  assert.match(html, /if \(!fr\.intersectsSphere\(ball\)\) return;/, 'no copy while the tumbler is off screen');
+  assert.match(html, /if \(tumbler\) tumbler\.draw\(camera/);
+});
+
+test('lens finish: depth of field with GPU autofocus and bloom, desktops only, without a second shader per material', () => {
+  const p = html.slice(html.indexOf('const post = (() => {'), html.indexOf('function render() {'));
+  assert.match(p, /if \(!rich \|\| \/\[\?&\]dof=0/, 'desktops only, and ?dof=0 turns it off');
+  assert.match(p, /scene\.overrideMaterial = depthMat;/, 'one depth shader for the depth image');
+  assert.match(p, /float w = clamp\(coc\(viewDist\(vUv \+ o\)\) - rr \+ 1\., 0\., 1\.\);/, 'sharp things never bleed into a soft background');
+  assert.match(p, /fi = 1 - fi; run\(af, focusRT\[fi\]\);/, 'autofocus eased on the GPU');
+  assert.match(html, /if \(post\) post\.draw\(t, d\);/);
+});
+
+test('particles: dust and steam run on the GPU, and the dust is lit only where light passes', () => {
+  assert.doesNotMatch(html, /function driftDust/, 'no per-frame CPU loop over the motes');
+  assert.match(html, /float lamp = smoothstep\(uSpotCos\.x, uSpotCos\.y/, 'inside the lamp cone');
+  assert.match(html, /vec3 w = p - uSunDir \* \(\(p\.z - uWinZ\) \/ sz\);/, 'traced back to the window opening');
+  assert.match(html, /const STEAM_N = lite \? 24 : 64/);
+  assert.doesNotMatch(html, /const steam = \[\];/, 'the old steam sprites are gone');
+});
+
+test('roughness maps, ambient occlusion, subsurface scattering and AgX tone mapping', () => {
+  assert.match(html, /ceramic\.roughnessMap = ceramic\.clearcoatRoughnessMap = roughPaint\(/, 'glaze roughness');
+  assert.match(html, /ltAl\.roughnessMap = roughPaint\(/, 'brushed aluminium');
+  assert.match(html, /wallMat\.roughnessMap = roughFrom\(plaster\.c, \{ size: 128, base: \.92, spread: \.35/, 'burnished plaster');
+  // SSAO lives in the desktop lens pass and spares lamps and screens
+  assert.match(html, /const aoPass = pass\(/);
+  assert.match(html, /col \*= mix\(ao, 1\., smoothstep\(\.65, 1\., lum\)\);/);
+  // SSS: declared once, since three.js unrolls the light loops into one block
+  assert.match(html, /sss = vec3\(0\.\), L, lv; float ld, sa, sh;/);
+  assert.match(html, /translucent\(sh, \.6, /, 'curtains');
+  assert.match(html, /translucent\(sh, \.8, /, 'leaves');
+  // AgX, with ACES one switch away
+  assert.match(html, /renderer\.toneMapping = T\.CustomToneMapping;/);
+  assert.match(html, /\[\?&\]tone=aces\\b/);
+  assert.match(html, /T\.ShaderChunk\.tonemapping_pars_fragment\.replace\(\s*'vec3 CustomToneMapping\( vec3 color \) \{ return color; \}'/);
+});
+
+test('lighting stays stable: no hint pulse on the window, gated translucency, steady shafts and dust', () => {
+  const room = fs.readFileSync(path.join(__dirname, '..', 'room.html'), 'utf8');
+  // the intro's "click me" pulse skips the window and curtains (their groups sit at the room's origin: scaling moved them)
+  assert.strictEqual((room.match(/hot\.filter\(g => !g\.userData\.hot\.still\)\.map\(g => g\.scale\)/g) || []).length, 2);
+  assert.doesNotMatch(room, /G\.to\(hot\.map\(g => g\.scale\)/);
+  // translucency only where each light's shadow lets it through
+  assert.match(room, /directionalShadowMap\[ i \][\s\S]{0,200}vDirectionalShadowCoord\[ i \]/);
+  assert.match(room, /spotShadowMap\[ i \][\s\S]{0,200}vSpotLightCoord\[ i \]/);
+  // the sunbeam: one layer, faded near the camera
+  assert.match(room, /beamMat\(0xffb070, T\.BackSide\)/);
+  assert.match(room, /smoothstep\(\.3, 1\.1, vBeamZ\)/);
+  // no sub-pixel motes, no screen-stuck sin() hash in the occlusion pass
+  assert.match(room, /clamp\(raw, 1\.5, 4\.\)/);
+  assert.doesNotMatch(room, /ang = fract\(sin\(/);
+  // the lamp's shadow map is not redrawn with every palm refresh
+  assert.match(room, /spot\.shadow\.autoUpdate = false/);
+});
