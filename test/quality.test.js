@@ -180,3 +180,20 @@ test('phones: sharp rendering, desk-first framing, no sideways hero row', () => 
   assert.doesNotMatch(room, /\.hero-cta \{ flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px/);   // the portrait phone row (short desktop windows keep theirs)
   assert.match(room, /max-height: 62dvh/);
 });
+
+test('photoreal pass: worn satin desk, real mug and books, branched tree, contact light, scans on phones', () => {
+  const room = fs.readFileSync(path.join(__dirname, '..', 'room.html'), 'utf8');
+  assert.match(room, /const woodMat = new T\.MeshPhysicalMaterial\(\{[^}]*clearcoat: \.12,/);
+  assert.match(room, /woodMat\.clearcoatRoughnessMap = canvasTex\(/);            // scratches, worn patches, cup rings
+  assert.match(room, /new T\.LatheGeometry\(mugProfile, 44\)/);                   // a hollow mug
+  assert.match(room, /function curtainFolds\(seed\)/);
+  assert.match(room, /new T\.OctahedronGeometry\(1, 1\), needles, tufts\.length\)/); // needle tufts on real branches
+  assert.doesNotMatch(room, /new T\.ConeGeometry\(r, h, 18, 3, true\)/);         // no stacked-cone tree
+  assert.match(room, /const sunBounce = new T\.PointLight/);
+  assert.match(room, /core\.scale\.set\(\.58, \.58, 1\)/);                       // contact shadows have a tight core
+  assert.match(room, /float occS = 0\.;/);                                         // fine-scale occlusion
+  assert.match(room, /const texTier = lite \|\| !hqParam \? 0 : !touchDev \? 'full' : Math\.min\(screen\.width, screen\.height\) >= 600 \? 1024 : 512;/);
+  for (const id of ['painted_plaster_wall', 'walnut_veneer', 'wood_floor']) for (const f of ['diff', 'nor', 'rough'])
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'textures', id, '512', f + '.jpg')), `${id}/512/${f}.jpg`);
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'textures', 'walnut_veneer', '1024', 'diff.jpg')));
+});

@@ -58,6 +58,10 @@ if (fs.existsSync(path.join(ROOT, 'textures'))) {
     const dir = path.join('textures', id);
     if (!fs.statSync(path.join(ROOT, dir)).isDirectory()) continue;
     for (const f of fs.readdirSync(path.join(ROOT, dir))) if (/\.jpg$/i.test(f)) copy(path.join(dir, f));
+    for (const size of ['512', '1024']) {   // the smaller copies phones and tablets load: textures/<asset>/<size>/*.jpg
+      const sub = path.join(dir, size);
+      if (fs.existsSync(path.join(ROOT, sub))) for (const f of fs.readdirSync(path.join(ROOT, sub))) if (/\.jpg$/i.test(f)) copy(path.join(sub, f));
+    }
   }
 }
 

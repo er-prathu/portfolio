@@ -2334,7 +2334,11 @@
   });
   function contact(x, z, w, d, op = .6, y = .003, rz = 0) {
     const m = new T.Mesh(new T.PlaneGeometry(w, d), new T.MeshBasicMaterial({ map: blobTex.t, transparent: true, opacity: op, depthWrite: false, toneMapped: false, fog: false }));
-    m.rotation.x = -Math.PI / 2; m.rotation.z = rz; m.position.set(x, y, z); m.renderOrder = 2; scene.add(m); return m;
+    m.rotation.x = -Math.PI / 2; m.rotation.z = rz; m.position.set(x, y, z); m.renderOrder = 2; scene.add(m);
+    // the light is blocked most right at the contact line: a tighter, darker core inside the soft spread
+    const core = new T.Mesh(m.geometry, new T.MeshBasicMaterial({ map: blobTex.t, transparent: true, opacity: op * .5, depthWrite: false, toneMapped: false, fog: false }));
+    core.scale.set(.58, .58, 1); core.position.z = .0003; core.renderOrder = 2; m.add(core);
+    return m;
   }
   const aoTex = canvasTex(4, 128, g => {
     const gr = g.createLinearGradient(0, 0, 0, 128);
@@ -2394,7 +2398,7 @@
     for (let i = 0; i < 900; i++) { const v = 110 + Math.random() * 90 | 0; g.fillStyle = `rgba(${v},${v},${v},.25)`; g.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 20, 1 + Math.random() * 2); }
   });
   floorRough.t.encoding = T.LinearEncoding; floorRough.t.wrapS = floorRough.t.wrapT = T.RepeatWrapping; floorRough.t.repeat.set(4, 3);
-  const floorMat = new T.MeshPhysicalMaterial({ color: C.floor, map: planks.t, roughness: .62, roughnessMap: floorRough.t, clearcoat: .3, clearcoatRoughness: .35, envMapIntensity: .55 });
+  const floorMat = new T.MeshPhysicalMaterial({ color: C.floor, map: planks.t, roughness: .62, roughnessMap: floorRough.t, clearcoat: .18, clearcoatRoughness: .42, envMapIntensity: .55 });   // waxed boards, not a showroom gloss
   const floor = mesh(new T.PlaneGeometry(12, 10), floorMat, false);
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
   if (!lite) {   // the seams sink, the grain and knots ripple under the satin finish
@@ -2775,15 +2779,38 @@
   }
   scene.add(win);   // the window is scenery now; double-click it to walk over
   /* linen curtains either side of the window, with real folds */
-  const curtainGeo = new T.PlaneGeometry(.34, 2.75, 28, 24), cg = curtainGeo.attributes.position;   // drawn back: a narrow fall of linen over each edge of the frame
-  for (let i = 0; i < cg.count; i++) { const x = cg.getX(i); cg.setZ(i, Math.sin(x * 40) * .03 + Math.sin(x * 11 + 1) * .018); }
-  curtainGeo.computeVertexNormals();
-  const curtainTex = canvasTex(64, 256, g => { g.fillStyle = 'rgb(205,200,190)'; g.fillRect(0, 0, 64, 256); for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .06})`; g.fillRect(Math.random() * 64, Math.random() * 256, 1, 3 + Math.random() * 10); } });
-  curtainTex.t.wrapS = curtainTex.t.wrapT = T.RepeatWrapping; curtainTex.t.repeat.set(4, 2);
+  /* linen hangs in uneven pleats: a few deep folds of different widths, gathered tight under the rod and opening out
+     toward the hem, which swings forward a little. Each curtain gets its own folds (no two hang the same). */
+  function curtainFolds(seed) {
+    const rnd = (k => () => (k = (k * 16807) % 2147483647) / 2147483647)(seed);
+    const geo = new T.PlaneGeometry(.34, 2.75, 56, 40), p = geo.attributes.position;
+    const f = [0, 1, 2].map(() => ({ k: 28 + rnd() * 26, ph: rnd() * 6.28, a: .012 + rnd() * .02 }));
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), down = (1.375 - y) / 2.75;              // 0 at the rod, 1 at the hem
+      const gather = 1.25 - .45 * down;                                         // pleats tighter (and deeper) up top
+      let z = 0; f.forEach(o => { z += Math.sin(x * o.k * gather + o.ph + down * 1.3) * o.a; });
+      z *= .8 + .35 * Math.sin(down * 2.1 + seed);                              // folds deepen and relax down the length
+      z += Math.sin(x * 11 + 1) * .014 + down * down * .03;                     // a slow wave, and the hem falls forward
+      p.setZ(i, z);
+    }
+    geo.computeVertexNormals(); return geo;
+  }
+  /* a linen weave: fine warp and weft threads with thick and thin slubs, a few longer slub lines, and a faint
+     unevenness in the dye. Its average matches the old flat texture, so the window's light on it is unchanged. */
+  const curtainTex = canvasTex(256, 512, g => {
+    g.fillStyle = 'rgb(203,198,188)'; g.fillRect(0, 0, 256, 512);
+    for (let x = 0; x < 256; x += 2) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,250,240'},${Math.random() * .035})`; g.fillRect(x, 0, 1, 512); }   // warp
+    for (let y = 0; y < 512; y += 2) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,250,240'},${Math.random() * .035})`; g.fillRect(0, y, 256, 1); }   // weft
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(0,0,0,${.03 + Math.random() * .06})`; g.fillRect(Math.random() * 256, Math.random() * 512, 1, 6 + Math.random() * 40); }   // slubs
+    for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(255,248,236,${.04 + Math.random() * .05})`; g.fillRect(Math.random() * 256, Math.random() * 512, 12 + Math.random() * 60, 1); }
+    for (let i = 0; i < 10; i++) { const x = Math.random() * 256, gr = g.createLinearGradient(x - 30, 0, x + 30, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(.5, 'rgba(60,40,20,.035)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - 30, 0, 60, 512); }   // dye
+  });
+  curtainTex.t.wrapS = curtainTex.t.wrapT = T.RepeatWrapping; curtainTex.t.repeat.set(4, 6);   // threads well under a millimetre: a texture, not a grid
   const curtainMat = new (rich ? T.MeshPhysicalMaterial : T.MeshStandardMaterial)(Object.assign({ color: 0xc9b499, map: curtainTex.t, roughness: .95, side: T.DoubleSide, emissive: 0x3a2412, emissiveIntensity: .3 },
     rich ? { sheen: .8, sheenRoughness: .7, sheenColor: new T.Color(0xfff1dc) } : {}));   // linen: on desktops, a pale sheen where the folds turn away, as light skims the fibres;   // cream linen glowing with the room's warm light (reference curtains read bright)
   const curtainHot = new T.Group(); scene.add(curtainHot);   // both curtains are one thing to click (see the window block by the plant)
-  const curtains = [-1, 1].map(s => { const c = mesh(curtainGeo, curtainMat); curtainHot.add(put(c, s * (OX + .16), 1.78, WZ + .14)); c.userData.side = s; return c; });
+  if (!lite) { curtainMat.normalMap = normalFrom(curtainTex.c, { size: 256, strength: 1.2, blur: .8, repeat: curtainTex.t.repeat }); curtainMat.normalScale.set(.35, .35); }   // the weave catches grazing light
+  const curtains = [-1, 1].map(s => { const c = mesh(curtainFolds(s > 0 ? 7 : 31), curtainMat); curtainHot.add(put(c, s * (OX + .16), 1.78, WZ + .14)); c.userData.side = s; return c; });
   const crod = mesh(new T.CylinderGeometry(.012, .012, OX * 2 + 1.7, 12), std(0x2a2522, .4, .6)); crod.rotation.z = Math.PI / 2; scene.add(put(crod, 0, 3.17, WZ + .14));
   const cityReady = Promise.resolve();
 
@@ -2967,11 +2994,34 @@
     for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(20,10,4,${Math.random() * .25})`; g.fillRect(Math.random() * 2048, Math.random() * 512, 3 + Math.random() * 6, 1); }   // pores
   });
   woodTex.t.wrapS = woodTex.t.wrapT = T.RepeatWrapping; woodTex.t.repeat.set(.55, 1.1);
-  const woodMat = new T.MeshPhysicalMaterial({ color: 0xcdc2b6, map: woodTex.t, roughness: .62, clearcoat: .42, clearcoatRoughness: .32, envMapIntensity: .5, specularIntensity: .55 });   // a touch darker and less saturated: oiled walnut, not orange   // satin varnish: a soft sheen; the window reflects faintly, not as a white sheet
+  const woodMat = new T.MeshPhysicalMaterial({ color: 0xcdc2b6, map: woodTex.t, roughness: .62, clearcoat: .12, clearcoatRoughness: .45, envMapIntensity: .5, specularIntensity: .55 });   // a thin, worn oil finish (was .42: it read as lacquered plastic)   // a touch darker and less saturated: oiled walnut, not orange   // satin varnish: a soft sheen; the window reflects faintly, not as a white sheet
   if (!lite) {   // open-pored walnut under a thin clearcoat: the grain and pores read in the window's reflection
     woodMat.normalMap = normalFrom(woodTex.c, { size: 1024, strength: 3, blur: .6, repeat: woodTex.t.repeat });
     woodMat.normalScale.set(.85, .85);
     woodMat.roughnessMap = roughFrom(woodTex.c, { size: 512, base: 1, spread: .25, repeat: woodTex.t.repeat });   // multiplies roughness .62
+    /* years of use in the finish: hand-worn patches where the finish has gone matt, fine scratches mostly along the
+       grain, a few across it, and dull rings where cups stood. Only the clearcoat's roughness changes, so it shows
+       in the window's reflection the way wear does, and it survives the scanned veneer swap (which replaces the
+       base roughness, not this) */
+    woodMat.clearcoatRoughnessMap = canvasTex(1024, 512, g => {
+      g.fillStyle = 'rgb(150,150,150)'; g.fillRect(0, 0, 1024, 512);
+      for (let i = 0; i < 26; i++) {   // matt, hand-worn patches
+        const x = Math.random() * 1024, y = Math.random() * 512, r = 40 + Math.random() * 150, gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, `rgba(255,255,255,${.12 + Math.random() * .18})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      g.lineCap = 'round';
+      for (let i = 0; i < 520; i++) {   // fine scratches: most run with the grain, some cross it
+        const x = Math.random() * 1024, y = Math.random() * 512, along = Math.random() < .8, a = (along ? 0 : Math.random() * Math.PI) + (Math.random() - .5) * .25, L = 6 + Math.random() * (along ? 90 : 28);
+        g.strokeStyle = `rgba(255,255,255,${.15 + Math.random() * .45})`; g.lineWidth = .5 + Math.random() * .9;
+        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * L * .5, y + Math.sin(a) * L * .5 + (Math.random() - .5) * 3, x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke();
+      }
+      for (let i = 0; i < 4; i++) {   // cup rings
+        const x = 80 + Math.random() * 860, y = 60 + Math.random() * 390, r = 16 + Math.random() * 6;
+        g.strokeStyle = `rgba(255,255,255,${.25 + Math.random() * .2})`; g.lineWidth = 2 + Math.random() * 2; g.beginPath(); g.arc(x, y, r, Math.random() * 2, Math.random() * 2 + 4.6); g.stroke();
+      }
+    }).t;
+    woodMat.clearcoatRoughnessMap.wrapS = woodMat.clearcoatRoughnessMap.wrapT = T.RepeatWrapping; woodMat.clearcoatRoughnessMap.encoding = T.LinearEncoding;
+    woodMat.clearcoatRoughness = .6;   // × the map: about .35 on clean finish, .5 where worn, .6+ in a scratch
   }
   const DY = .775; // desk surface height
   /* ---------- the desk: compact, pushed up to the window like the reference composition ---------- */
@@ -3900,9 +3950,16 @@
       g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, 512, 3); g.fillRect(0, 69, 512, 3);   // worn head and tail
       g.fillStyle = ink; g.font = '700 26px Sora, sans-serif'; g.letterSpacing = '2px'; g.fillText(title, 26, 46); g.fillRect(478, 26, 10, 20);
     }, true);
-    const cm = std(new T.Color(cover).multiplyScalar(.55).getHex(), .92), mats = [pagesM, pagesM, cm, cm, std(0xffffff, .8, 0, { map: sp.t }), pagesM];   // deep matte cloth: holds its colour under the lamp's hotspot
-    const b = mesh(new T.BoxGeometry(w, th, d), mats); b.rotation.y = (i % 2 ? -1 : 1) * .05 * i;
-    books.add(put(b, 0, by + th / 2, 0)); by += th;
+    const cm = std(new T.Color(cover).multiplyScalar(.55).getHex(), .92);   // deep matte cloth: holds its colour under the lamp's hotspot
+    /* a real hardback: two boards ~2.5 mm thick overhang the page block by ~3 mm on the three open sides, the page
+       block sits back from them, and the spine wraps the bound edge (the title faces +z, the room) */
+    const b = new T.Group(), BT = .0025, OH = .003;
+    b.add(put(mesh(new T.BoxGeometry(w, BT, d), cm), 0, -th / 2 + BT / 2, 0));
+    b.add(put(mesh(new T.BoxGeometry(w, BT, d), cm), (Math.random() - .5) * .002, th / 2 - BT / 2, (Math.random() - .5) * .002));   // boards never sit perfectly square
+    b.add(put(mesh(new T.BoxGeometry(w - OH * 2, th - BT * 2 + .0004, d - OH - BT), [pagesM, pagesM, pagesM, pagesM, cm, pagesM]), 0, 0, -OH / 2 + BT / 2 - BT / 2));
+    b.add(put(mesh(new T.BoxGeometry(w, th, BT), [cm, cm, cm, cm, std(0xffffff, .8, 0, { map: sp.t }), cm]), 0, 0, d / 2 - BT / 2));
+    b.rotation.y = (i % 2 ? -1 : 1) * .05 * i + (Math.random() - .5) * .03;
+    books.add(put(b, (Math.random() - .5) * .006, by + th / 2, 0)); by += th;
   });
   hotspot(books, 'stack', 'Books · <b>Skills</b>');
 
@@ -3915,8 +3972,12 @@
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 40; i++) { const v = 120 + Math.random() * 110 | 0; g.fillStyle = `rgba(${v},${v},${v},.35)`; g.fillRect(Math.random() * w, Math.random() * h * .6, 1 + Math.random() * 2, 10 + Math.random() * 40); }
   });
-  mug.add(put(mesh(new T.CylinderGeometry(.042, .038, .1, 28), ceramic), 0, .05, 0));
-  mug.add(put(mesh(new T.CylinderGeometry(.036, .036, .002, 28), std(0x2a160b, .2)), 0, .092, 0));
+  /* turned like a real mug: foot ring, flared wall, a rolled rim about 4 mm thick, and the inside wall going down to
+     the coffee, which sits 2.6 cm below the rim (the old closed cylinder had a coffee lid flush with the top) */
+  const mugProfile = [[.0001, .002], [.033, .002], [.035, 0], [.037, 0], [.0385, .004], [.042, .095], [.0421, .0985], [.0412, .1003], [.0398, .1004], [.0384, .0985],
+    [.0371, .093], [.0346, .015], [.033, .0095], [.0001, .009]].map(([r, y]) => new T.Vector2(r, y));
+  mug.add(put(mesh(new T.LatheGeometry(mugProfile, 44), ceramic), 0, 0, 0));
+  mug.add(put(mesh(new T.CylinderGeometry(.0366, .0366, .002, 40), std(0x2a160b, .2)), 0, .073, 0));   // coffee, part-drunk
   const handle = mesh(new T.TorusGeometry(.026, .007, 10, 20, Math.PI), ceramic); handle.rotation.z = -Math.PI / 2; mug.add(put(handle, .042, .05, 0));
   scene.add(mug);
   let steamBoost = 0;   // a sip: the steam lifts for a moment (the mug carries a hover note, it opens nothing)
@@ -4833,6 +4894,10 @@
   sun.shadow.bias = -.0005; sun.shadow.normalBias = .02; sun.shadow.radius = lite ? 1 : isPhone() ? 1.3 : 2;   // a low sun through the glass: softer than a noon shadow, crisper than the lamp's
   sun.target.position.set(.1, .5, .6);
   scene.add(sun, sun.target);
+  /* indirect light: the low sun lands on the floor and desk front, and that warm patch lights the room back up from
+     below: the desk's underside, the chair, the lower walls. One shadowless point light, a fixed share of the sun
+     (so it follows weather and lightning smoothly), with natural inverse-square falloff. */
+  const sunBounce = new T.PointLight(0xffb27a, 0, 3.4, 2); sunBounce.position.set(-.2, .32, .65); scene.add(sunBounce);
   const sky = { day: 0 };
   const NIGHT = { wall: new T.Color(C.wall), floor: new T.Color(0x47423c), bg: new T.Color(0x07090b), hemi: new T.Color(0x48555c), sun: new T.Color(0x5f86b8) };
   const DAY = { wall: new T.Color(0x8a7766), floor: new T.Color(0xa08c78), bg: new T.Color(0xc89a78), hemi: new T.Color(0xc4b4b0), sun: new T.Color(0xffa860) };   // golden hour
@@ -5036,13 +5101,40 @@
       tree.add(put(mesh(new T.CylinderGeometry(.052, .052, .008, 20), std(0xd9b46a, .35, .6)), 0, .058, 0));       // gold rim
       tree.add(put(mesh(new T.CylinderGeometry(.009, .011, .05, 8), std(0x4a3020, .9)), 0, .08, 0));               // trunk
       const needles = std(0x0f2a17, 1, 0, { envMapIntensity: .25 }), tiers = [[.115, .12, .1], [.095, .11, .165], [.072, .1, .225], [.048, .085, .28]];   // radius, height, base y
-      tiers.forEach(([r, h, y], i) => {
-        const geo = new T.ConeGeometry(r, h, 18, 3, true), p = geo.attributes.position;
-        for (let k = 0; k < p.count; k++) { if (p.getY(k) > h / 2 - 1e-4) continue; const j = 1 + (Math.random() - .5) * .22; p.setX(k, p.getX(k) * j); p.setZ(k, p.getZ(k) * j); p.setY(k, p.getY(k) + (Math.random() - .5) * .008); }   // ragged branch tips
-        geo.computeVertexNormals();
-        const c = mesh(geo, needles); c.rotation.y = i * .7; tree.add(put(c, 0, y + h / 2, 0));
-        const under = new T.Mesh(new T.CircleGeometry(r * .98, 18), std(0x15321e, 1)); under.rotation.x = Math.PI / 2; tree.add(put(under, 0, y + .002, 0));   // close the skirt
-      });
+      /* real branches, not stacked cones: whorls of drooping twigs around the trunk, each carrying tufts of needles
+         that thin out toward the tip. Two instanced meshes (twigs, tufts): two draw calls for the whole tree. The outline
+         follows the old tiers, so the lights, baubles and star sit where they did. */
+      {
+        const rnd = (k => () => (k = (k * 16807) % 2147483647) / 2147483647)(11);
+        const R = y => Math.max(0, .118 * (.372 - y) / .27);                         // the tree's outline: radius at height y
+        const twigs = [], tufts = [], up = new T.Vector3(0, 1, 0), dir = new T.Vector3(), qq = new T.Quaternion(), mm = new T.Matrix4(), pp = new T.Vector3(), ss = new T.Vector3();
+        for (let lv = 0; lv < 11; lv++) {
+          const y = .095 + lv * .024 + (rnd() - .5) * .006, n = Math.max(4, Math.round(10 - lv * .6)), off = rnd() * 6.28;
+          for (let k = 0; k < n; k++) {
+            const ang = off + k / n * 6.28 + (rnd() - .5) * .5, L = R(y) * (.85 + rnd() * .3), droop = -.22 - rnd() * .16;
+            dir.set(Math.cos(ang), droop, Math.sin(ang)).normalize();
+            twigs.push({ p: new T.Vector3(0, y, 0).addScaledVector(dir, L / 2), d: dir.clone(), L });
+            for (let t = .22; t <= 1.001; t += .11) {                                 // tufts along the twig, smaller toward the tip
+              pp.set(0, y, 0).addScaledVector(dir, L * t).add(new T.Vector3((rnd() - .5) * .006, (rnd() - .5) * .006, (rnd() - .5) * .006));
+              const k2 = 1 - .45 * t;
+              tufts.push({ p: pp.clone(), d: dir.clone(), s: new T.Vector3(.013 * k2 + .006, .0045 * k2 + .0025, .01 * k2 + .004), c: .7 + rnd() * .55 });
+            }
+          }
+        }
+        for (let t = 0; t < 4; t++) tufts.push({ p: new T.Vector3(0, .33 + t * .012, 0), d: up.clone(), s: new T.Vector3(.01 - t * .002, .014, .01 - t * .002), c: 1 });   // the leader
+        const twigMesh = new T.InstancedMesh(new T.CylinderGeometry(.0012, .0026, 1, 5, 1), std(0x3b2a1c, .9), twigs.length);
+        twigs.forEach((o, i) => { qq.setFromUnitVectors(up, o.d); mm.compose(o.p, qq, ss.set(1, o.L, 1)); twigMesh.setMatrixAt(i, mm); });
+        const needleTex = canvasTex(64, 64, g => {   // needle strokes for the tufts' relief: fine, crossing lines
+          g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, 64, 64);
+          for (let i = 0; i < 160; i++) { const x = Math.random() * 64, y = Math.random() * 64, an = (Math.random() - .5) * 1.4; g.strokeStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},.5)`; g.lineWidth = .8; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(an) * 7, y + Math.sin(an) * 7); g.stroke(); }
+        });
+        if (!lite) { needles.normalMap = normalFrom(needleTex.c, { size: 64, strength: 3, blur: .4 }); needles.normalScale.set(.9, .9); needles.roughness = .85; }
+        const tuftMesh = new T.InstancedMesh(new T.OctahedronGeometry(1, 1), needles, tufts.length), tc = new T.Color();
+        tufts.forEach((o, i) => { qq.setFromUnitVectors(new T.Vector3(1, 0, 0), o.d); mm.compose(o.p, qq, o.s); tuftMesh.setMatrixAt(i, mm); tuftMesh.setColorAt(i, tc.setRGB(o.c * .95, o.c, o.c * .9)); });
+        [twigMesh, tuftMesh].forEach(m => { m.castShadow = m.receiveShadow = true; m.instanceMatrix.needsUpdate = true; tree.add(m); });
+        if (tuftMesh.instanceColor) tuftMesh.instanceColor.needsUpdate = true;
+        needles.color.setHex(0x163720);   // the tufts' gaps let light through, so each one is a touch lighter than the old solid cones
+      }
       const bauble = [std(0xb3202a, .22, .55), std(0xd9b046, .2, .8), std(0x2e6b72, .25, .5), std(0xe9e3d6, .3, .3)];
       tiers.forEach(([r, h, y], i) => { for (let k = 0; k < 5 - i; k++) { const a = k / (5 - i) * Math.PI * 2 + i * .9, rr = r * .93; tree.add(put(mesh(new T.SphereGeometry(.0085, 12, 10), bauble[(k + i) % 4]), Math.cos(a) * rr, y + .012, Math.sin(a) * rr)); } });
       fest.add(tree); contact(TX, TZ, .17, .17, .55, DY + .002);
@@ -5598,7 +5690,14 @@
           vec3 S = viewPos(uv, dep(uv)), v = S - P; float l = length(v);
           occ += max(0., dot(N, v / l) - .12) * smoothstep(uRadius * 1.6, uRadius * .4, l);
         }
-        float ao = 1. - occ / 12. * 1.9;
+        float occS = 0.;   // a fine ring, ~3.5 cm: the crease where a mug, book or lamp base meets the desk
+        for (int i = 0; i < 6; i++) {
+          float fi = float(i) + .5, r = sqrt(fi / 6.) * rs * .3, a = ang * 1.7 + fi * 2.39996;
+          vec2 uv = vUv + vec2(cos(a) * uPx.x / uPx.y, sin(a)) * r;
+          vec3 S = viewPos(uv, dep(uv)), v = S - P; float l = length(v);
+          occS += max(0., dot(N, v / l) - .1) * smoothstep(uRadius * .5, uRadius * .1, l);
+        }
+        float ao = 1. - occ / 12. * 1.7 - occS / 6. * .9;
         ao = mix(1., clamp(ao, 0., 1.), smoothstep(7., 3., -P.z));             // fade out with distance: the city needs none
         gl_FragColor = vec4(vec3(ao), 1.);
       }`, { tDepth: { value: depthRT.texture }, uProj: { value: new T.Matrix4() }, uProjInv: { value: new T.Matrix4() }, uPx: { value: new T.Vector2() },
@@ -5727,6 +5826,7 @@
     sun.color.lerpColors(NIGHT.sun, DAY.sun, d);
     stormFlash(t);
     sun.intensity = (.34 + 2.5 * d) * (1 - .45 * W.storm - .25 * W.fog) + W.flash * 3.2;   // moonlight → sunlight; overcast dims it, lightning floods it
+    sunBounce.intensity = .16 * d * sun.intensity;   // only real sun bounces warm; moonlight's share is negligible
     // a high moon (steep light, no glare off the desk toward the camera) gives way to the day sun, sweeping the window shadows
     sun.position.set(-1.4 + d * 2.9, 3.9 - d * 2.05, -3.2 - d * 1.4);   // by day the sun is low in the west: ~13° above the horizon, raking across the desk
     if (d !== lastSky) { shadowDirty = Math.max(shadowDirty, 1); lastSky = d; }
@@ -5833,7 +5933,7 @@
   function applyLite() {
     lite = true; root.classList.add('lite3d');
     [wallMat, floorMat, woodMat, bookMat].forEach(m => { m.normalMap = null; });   // the generated relief is the first thing a weak GPU can do without
-    [lowBounce, flampLight, slampLight].forEach(l => { l.visible = false; });
+    [lowBounce, flampLight, slampLight, sunBounce].forEach(l => { l.visible = false; });
     renderer.shadowMap.type = T.PCFShadowMap;
     [spot, sun].forEach(l => { l.shadow.mapSize.setScalar(512); if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } });
     scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
@@ -6235,8 +6335,15 @@
      Desktops and other capable non-touch devices swap the painted canvas textures on the floor, desk and walls
      for real scans (colour, normal and roughness maps), loaded after the room is on screen. Each colour map is
      matched to the painted one's average brightness, so the tuned lighting and mood stay the same and only the
-     surfaces gain real detail. Phones and the lite scene keep the painted textures. ?hq=0 turns it off. */
-  const hq = !lite && !touchDev && new URLSearchParams(location.search).get('hq') !== '0';
+     surfaces gain real detail. ?hq=0 turns it off; the lite scene keeps the painted textures.
+     Texture quality is its own tier, apart from the costly post-processing (which stays desktop-only): capable phones
+     load 512 px copies (~220 KB for all three surfaces), tablets 1024 px; desktops the full set. The bigger lamp
+     shadow map stays desktop-only. */
+  const hqParam = new URLSearchParams(location.search).get('hq') !== '0';
+  const hq = !lite && !touchDev && hqParam;
+  const texTier = lite || !hqParam ? 0 : !touchDev ? 'full' : Math.min(screen.width, screen.height) >= 600 ? 1024 : 512;
+  const texFile = (id, f) => texTier === 512 ? `textures/${id}/512/${f}`
+    : texTier === 1024 && id === 'walnut_veneer' && f === 'diff.jpg' ? `textures/${id}/1024/${f}` : `textures/${id}/${f}`;   // the other 1024 maps are already 1024
   function meanLum(img) {
     const c = document.createElement('canvas'); c.width = c.height = 32;
     const g = c.getContext('2d'); g.drawImage(img, 0, 0, 32, 32);
@@ -6248,7 +6355,7 @@
   function scanSurface(mat, id, { repeat, roughness = 1, normal = 1, rotate = 0 }) {
     const oldLum = mat.map && mat.map.image ? meanLum(mat.map.image) : null;
     const rep = repeat || (mat.map ? mat.map.repeat.clone() : new T.Vector2(1, 1));
-    const load = (f, srgb) => new Promise((res, rej) => texLoader.load(`textures/${id}/${f}`, t => {
+    const load = (f, srgb) => new Promise((res, rej) => texLoader.load(texFile(id, f), t => {
       t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.copy(rep);
       if (rotate) { t.center.set(.5, .5); t.rotation = rotate; }
       t.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -6262,10 +6369,13 @@
       shadowDirty = Math.max(shadowDirty, 1);
     }).catch(e => console.warn('texture failed, keeping the painted one:', id, e));
   }
-  function upgradeRealism() {
+  function scanSurfaces() {
     scanSurface(floorMat, 'wood_floor', { roughness: 1, normal: .8 });
     scanSurface(woodMat, 'walnut_veneer', { repeat: new T.Vector2(.46, 1), rotate: Math.PI / 2, roughness: .9, normal: .5 });   // the scan's grain runs vertically: turn it to run along the desk
     scanSurface(wallMat, 'painted_plaster_wall', { roughness: 1, normal: .6 });
+  }
+  function upgradeRealism() {
+    scanSurfaces();
     // crisper desk-lamp shadows: the shadow map renders only when the light changes, so the bigger map costs little
     spot.shadow.mapSize.setScalar(4096); spot.shadow.radius = 5.5; if (spot.shadow.map) { spot.shadow.map.dispose(); spot.shadow.map = null; }   // twice the texels: a bit under twice the radius keeps the edge as soft, but finer
     shadowDirty = Math.max(shadowDirty, 2);
@@ -6273,6 +6383,7 @@
 
   if (lite) applyLite();
   else if (hq) setTimeout(upgradeRealism, 1200);   // after the first frames, so the start isn't slower
+  else if (texTier) setTimeout(scanSurfaces, 2500);   // phones and tablets: the smaller scans, a little later still
   resize();
   applyPower();
   let mode3d = true;
