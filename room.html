@@ -16,16 +16,16 @@
 <meta property="og:title" content="Prathamesh Patil · Senior Full Stack Engineer">
 <meta property="og:description" content="8+ years building web applications, backend systems and AI-powered solutions. Explore an interactive 3D desk, or open Recruiter Mode for a clean overview.">
 <meta property="og:url" content="https://portfolio.prathpatil3.workers.dev/room">
-<meta property="og:image" content="https://portfolio.prathpatil3.workers.dev/og-room.jpg">
+<meta property="og:image" content="https://portfolio.prathpatil3.workers.dev/og-room.jpg?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A 3D desk at night: a CRT television showing PRATHAMESH PATIL, a lamp, cassette tapes and the city through the window.">
+<meta property="og:image:alt" content="A 3D desk at sunset: a CRT television showing PRATHAMESH PATIL, a lamp, books and tapes, and a beach through the window.">
 <meta property="profile:first_name" content="Prathamesh">
 <meta property="profile:last_name" content="Patil">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Prathamesh Patil · Senior Full Stack Engineer">
 <meta name="twitter:description" content="8+ years building web applications, backend systems and AI-powered solutions. PHP, Laravel, JavaScript, MySQL, LLM integration and MCP.">
-<meta name="twitter:image" content="https://portfolio.prathpatil3.workers.dev/og-room.jpg">
+<meta name="twitter:image" content="https://portfolio.prathpatil3.workers.dev/og-room.jpg?v=2">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -6136,7 +6136,7 @@
             main.forEach(c => { for (let i = 0; i < c.p.count; i++) { const x = c.base[i * 3] + c.ox, b = Math.round(band(c.base[i * 3 + 1] + c.oy)); if (sg * x > sg * inner[b]) inner[b] = x; } });
             for (let b = 1; b <= BANDS; b++) if (inner[b] === outer) inner[b] = inner[b - 1];
             for (let n = 0; n < 3; n++) for (let b = 1; b < BANDS; b++) inner[b] = (inner[b - 1] + inner[b] * 2 + inner[b + 1]) / 4;
-            const reach = y => { const b = band(y), i = Math.min(BANDS - 1, b | 0); return (outer + sg * .012) / (outer - (inner[i] + (inner[i + 1] - inner[i]) * (b - i))); };   // how far this height stretches when shut (just past the middle)
+            const reach = y => { const b = band(y), i = Math.min(BANDS - 1, b | 0); return (outer - sg * .02) / (outer - (inner[i] + (inner[i + 1] - inner[i]) * (b - i))); };   // how far this height stretches when shut (just past the middle, so no slit is left)
             main.forEach(c => { const k = new Float32Array(c.p.count); for (let i = 0; i < k.length; i++) k[i] = reach(c.base[i * 3 + 1] + c.oy); c.shift = (i, u) => (c.base[i * 3] + c.ox - outer) * (k[i] - 1) * u; moving.push(c); });
             if (rings) {
               const xs = [...new Set(Array.from({ length: rings.p.count }, (_, i) => +rings.base[i * 3].toFixed(4)))].sort((a, b) => a - b), cut = [];
@@ -6146,7 +6146,7 @@
               rings.shift = (i, u) => ring[i] * (top - 1) * u; moving.push(rings);
             }
           });
-          v2Curtains = k => { const u = (k - 1) / 2; moving.forEach(c => { for (let i = 0; i < c.p.count; i++) { c.p.setX(i, c.base[i * 3] + c.shift(i, u)); const y = c.base[i * 3 + 1] + c.oy; c.p.setZ(i, c.base[i * 3 + 2] + u * .085 * Math.min(1, Math.max(0, (2.95 - y) / .4))); } c.p.needsUpdate = true; }); shadowDirty = Math.max(shadowDirty, 1); };
+          v2Curtains = k => { const u = (k - 1) / 2; moving.forEach(c => { for (let i = 0; i < c.p.count; i++) { c.p.setX(i, c.base[i * 3] + c.shift(i, u)); const y = c.base[i * 3 + 1] + c.oy; c.p.setZ(i, c.base[i * 3 + 2] + u * .085 * Math.min(1, Math.max(0, (2.95 - y) / .4))); } c.p.needsUpdate = true; c.o.geometry.boundingSphere = c.o.geometry.boundingBox = null; /* clicks test these first: left as they were, a drawn curtain let them through to the window */ }); shadowDirty = Math.max(shadowDirty, 1); };
         }
         solids = null;
       },
