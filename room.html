@@ -6183,11 +6183,11 @@
     function keep() { try { localStorage.setItem('desk-v2-quality', JSON.stringify({ i: Q.i, n: Q.rungs.length, at: Date.now() })); } catch (e) {} }
   }
   /* When nobody has touched anything for a while and nothing is playing, the sea and leaves need no more than 30 frames a
-     second (4 with reduced motion, where only the clock moves). Any touch, key or flight of the camera is back at full rate. */
+     second (with reduced motion too: the water still moves, slowly). Any touch, key or flight of the camera is back at full rate. */
   let lastBusy = 0; if (V2) ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll', 'resize', 'deviceorientation'].slice(0, 7).forEach(n => addEventListener(n, () => { lastBusy = performance.now(); }, { passive: true, capture: true }));
   function v2Gap(now) {
     if (drag || game.padOn || tvSet.state !== 'IDLE' || G.isTweening(camPos) || G.isTweening(orbit) || G.isTweening(sky) || W.flash > .01 || !loader.classList.contains('gone')) lastBusy = now;
-    Q.idle = now - lastBusy > 6000; return Q.idle ? (reduce ? 250 : 1000 / 30) : lite ? 1000 / 30 : 0;
+    Q.idle = now - lastBusy > 6000; return Q.idle ? 1000 / 30 : lite ? 1000 / 30 : 0;
   }
   const perf = DEV && V2 && sceneQ.get('perf') === '1' ? $('body').appendChild(Object.assign(document.createElement('pre'), { id: 'perf', style: 'position:fixed;left:8px;top:calc(76px + env(safe-area-inset-top));z-index:99;margin:0;padding:6px 8px;font:11px/1.35 monospace;color:#fff;background:rgba(0,0,0,.72);border-radius:6px;pointer-events:none;white-space:pre-wrap;max-width:80vw' })) : null;
   function showPerf(now) {

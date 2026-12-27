@@ -188,20 +188,39 @@
       /* the generated exterior shaders, with the motion Blender's stills didn't need: the swell drifts, the wash runs up the
          sand and back, clouds cross the sky. Distant water moves less, so it never sparkles. */
       const swap = (s, pairs) => { for (const [a, b] of pairs) { if (!s.includes(a)) console.warn('scene v2: shader line not found:', a); s = s.replace(a, b); } return s; };
+      /* one clock for everything at the water's edge: a wave lands every 9 s, a little earlier or later along the shore, runs
+         up to 4.5 m over the sand and slides back. Sea and sand both read it, so they agree where the two meshes meet. */
+      const SHORE = `uniform float uT;
+float beat(float az) { return uT/9.0 + .008*az + .12*sin(az*.11) + 1.0; }
+float runup(float q) { float p = fract(q); return 4.5*(.7 + .3*sin(floor(q)*2.4))*ss(0.0, .3, p)*(1.0 - ss(.3, 1.0, p)); }
+float thin(float x, float R) { return 1.0 - .4*ss(1.0, 5.0, x + R)*ss(0.0, 1.0, R); }
+`;
       const MOVE = {
         /* foam edges are drawn at least a pixel wide: far out they are thinner than that, and crawled */
         sky: [['void main() {', 'uniform float uT;\nvoid main() {'], ['+ p_cl_off;', '+ p_cl_off + uT*.00035;'], ['(n46.rgb).z * p_stars', '(n46.rgb).z*smoothstep(.07,.2,(n46.rgb).z)*p_stars']],
-        ocean: [['void main() {', 'uniform float uT;\nfloat ssw(float a, float b, float x, float w) { w = min(w, 4.0*(b - a)); return ss(a - w*.5, b + w*.5, x); }\nvoid main() {\n  float swash = (sin(uT*.42 + v_az*.09) + .45*sin(uT*.27 + v_az*.21 + 1.7))*1.1*(1.0 - ss(30.0, 120.0, v_rr));'],
-          ['vec4 n80 = texture2D(t_sea, (n79).xy);', 'vec4 n80 = texture2D(t_sea, (n79).xy + uT*vec2(.0022, -.0060));'], ['vec4 n89 = texture2D(t_sea, (n88).xy);', '\n#ifdef SIMPLE\n  vec4 n89 = n80;\n#else\n  vec4 n89 = texture2D(t_sea, (n88).xy + uT*vec2(-.0009, -.0016));\n#endif\n'],
-          ['float n22 = v_ds + n21;', 'float n22 = v_ds + n21 + swash;'], ['float n26 = v_ds + n25;', 'float n26 = v_ds + n25 + swash*.8;'], ['float n39 = v_ds + n38;', 'float n39 = v_ds + n38 + swash*.6;'], ['float n52 = v_ds + n51;', 'float n52 = v_ds + n51 + swash*.5;'],
-          ...[['n28', '-0.5, 0.35', 'n27'], ['n41', '-0.5, 0.35', 'n40'], ['n54', '-0.5, 0.35', 'n53'], ['n29', '0.5, 5.5', 'n27'], ['n42', '0.5, 6.0', 'n40'], ['n55', '0.5, 4.5', 'n53'], ['n23', '0.3, 5.1999998', 'n22'], ['n67', '0.78, 1.1799999', 'n66']].map(([o, e, x]) => [`float ${o} = ss(${e}, ${x});`, `float ${o} = ssw(${e}, ${x}, fwidth(${x}));`]),
+        ocean: [['void main() {', SHORE + 'uniform float uSwell;\nfloat ssw(float a, float b, float x, float w) { w = min(w, 4.0*(b - a)); return ss(a - w*.5, b + w*.5, x); }\nvoid main() {\n  float q = beat(v_az), p = fract(q), id = mod(floor(q), 97.0), R = runup(q);'],
+          // ripples at a real speed (one tile is about 27 m), the two layers crossing so the light on them keeps changing
+          ['vec4 n80 = texture2D(t_sea, (n79).xy);', 'vec4 n80 = texture2D(t_sea, (n79).xy + uT*vec2(.012, -.034));'], ['vec4 n89 = texture2D(t_sea, (n88).xy);', '\n#ifdef SIMPLE\n  vec4 n89 = n80;\n#else\n  vec4 n89 = texture2D(t_sea, (n88).xy + uT*vec2(-.009, -.013));\n#endif\n'],
+          ['vec4 n102 = texture2D(t_sea, (n101).xy);', 'vec4 n102 = texture2D(t_sea, (n101).xy + uT*vec2(.0008, -.0012));'],
+          // three breakers walk in from 44 m to the sand, one place further each beat; each keeps its own gaps in the foam
+          ['float n25 = n20 * 0.8;', 'float n25 = n20 * mix(.8, .55, p);'], ['float n27 = n26 - 10.0;', 'float n27 = n26 - mix(13.0, 0.0, p);'], ['float n33 = n32 + 3.7;', 'float n33 = n32 + 3.7 + id*.381;'], ['float n35 = ss(0.1, 0.35, n34);', 'float n35 = ss(mix(.1, -.5, p), mix(.35, -.2, p), n34);'],
+          ['float n38 = n20 * 1.3;', 'float n38 = n20 * mix(1.3, .8, p);'], ['float n40 = n39 - 23.0;', 'float n40 = n39 - mix(27.0, 13.0, p);'], ['float n46 = n45 + 8.5100002;', 'float n46 = n45 + 3.7 + (id + 1.0)*.381;'], ['float n48 = ss(0.35, 0.62, n47);', 'float n48 = ss(mix(.4, .1, p), mix(.66, .35, p), n47);'], ['float n50 = n49 * 0.92;', 'float n50 = n49 * mix(.85, 1.0, p);'],
+          ['float n51 = n20 * 1.8;', 'float n51 = n20 * mix(1.8, 1.3, p);'], ['float n53 = n52 - 41.0;', 'float n53 = n52 - mix(44.0, 27.0, p);'], ['float n59 = n58 + 15.1700001;', 'float n59 = n58 + 3.7 + (id + 2.0)*.381;'], ['float n61 = ss(0.55, 0.8, n60);', 'float n61 = ss(mix(.7, .4, p), mix(.95, .66, p), n60);'], ['float n63 = n62 * 0.8;', 'float n63 = n62 * .85 * ss(0.0, .5, p);'],
+          ['float n171 = n170 * 0.8;', 'float n171 = n170 * mix(.8, 1.0, p);'],
+          // the wash: the last breaker's foam thins and slides back until the next one lands on it
+          ['float n23 = ss(0.3, 5.1999998, n22);', 'float n23w = fwidth(n22), n23 = ssw(0.3, mix(5.2, 1.8, ss(.15, .7, p)), n22, n23w);'], ['float n24 = 1.0 - n23;', 'float n24 = (1.0 - n23) * thin(n22, R);'],
+          // the swell further out: long low bands travelling in, gone before they are too thin to draw
+          ['float n107 = n106 - 0.5;', 'float sw = v_ds + n20*1.6 + uT*3.1, fs = max(fwidth(v_ds), 0.0);\n  float n107 = n106 - 0.5 + uSwell*ss(14.0, 40.0, v_ds)*(1.0 - ss(200.0, 480.0, v_ds))*(.12*sin(sw*.2417)*(1.0 - ss(5.0, 12.0, fs)) + .07*sin(sw*.137 + v_az*.13 + 1.3)*(1.0 - ss(9.0, 20.0, fs)));'],
+          ...[['n28', '-0.5, 0.35', 'n27'], ['n41', '-0.5, 0.35', 'n40'], ['n54', '-0.5, 0.35', 'n53'], ['n29', '0.5, 5.5', 'n27'], ['n42', '0.5, 6.0', 'n40'], ['n55', '0.5, 4.5', 'n53'], ['n67', '0.78, 1.1799999', 'n66']].map(([o, e, x]) => [`float ${o} = ss(${e}, ${x});`, `float ${o} = ssw(${e}, ${x}, fwidth(${x}));`]),
           ['vec4 n13 = texture2D(t_sea, (n12).xy);', 'vec4 n13 = texture2D(t_sea, (n12).xy + uT*vec2(.004, .003));']],
         'foam-skirt': [['void main() {', 'uniform float uT;\nvoid main() {'], ['float n5 = ss(0.8, 1.25, n4);', 'float n5w = min(1.5, fwidth(n4)), n5 = ss(0.8 - n5w*.5, 1.25 + n5w*.5, n4);'], ['vec4 n2 = texture2D(t_sea, (n1).xy);', 'vec4 n2 = texture2D(t_sea, (n1).xy + uT*vec2(.004, .007));']],
-        sand: [],
+        sand: [['void main() {', SHORE + 'void main() {\n  float R = runup(beat(v_az));'],
+          ['float n20 = ss(-2.4000001, 0.4, n19);', 'float n20 = ss(-2.4 - R, .4 - R, n19) * thin(n19, R);'],
+          ['float n25 = n24 * 0.34;', 'float n25 = n24*.34 + .4*ss(-1.2 - R, .6 - R, n19)*ss(0.0, 1.0, R);']],   // a film of water behind the edge
       };
-      const maps = { t_sky: sky, t_sea: sea, t_sand: sand }, ext = {}, skyT = { value: 0 };
+      const maps = { t_sky: sky, t_sea: sea, t_sand: sand }, ext = {}, skyT = { value: 0 }, seaT = { value: 0 }, swell = { value: 1 };
       SH.forEach((n, i) => {
-        const u = { uT: skyT };
+        const u = { uT: n === 'sky' ? skyT : seaT, uSwell: swell };
         for (const k in M.exterior.sunset) { const v = M.exterior.sunset[k]; u['p_' + k] = { value: Array.isArray(v) ? new T.Vector3(...v) : v }; }
         for (const k in maps) u[k] = { value: maps[k] };
         const see = n === 'foam-skirt';
@@ -421,6 +440,7 @@
         frame(t, dt, s) {
           if (setMood(s)) sunDirty = true;
           const run = reduce ? 0 : t; U.time.value = run; skyT.value = run;
+          seaT.value = reduce ? t * .6 : t; swell.value = 1 + .5 * Math.min(1, W.rain) + .7 * W.storm;   // with reduced motion only the water moves, slower
           U.wind.value = .8 + .9 * Math.min(1, W.rain) + 1.6 * W.storm;
           U.inWind.value += (s.breeze - U.inWind.value) * (1 - Math.exp(-dt * 1.4));
           spot.intensity = cur.lampBase * (reduce ? 1 : 1 + Math.sin(t * 23) * .008 + Math.sin(t * 7.1) * .006);
