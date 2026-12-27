@@ -1,0 +1,3 @@
+# never touch line endings inside data files
+*.bin binary
+*.glb binary

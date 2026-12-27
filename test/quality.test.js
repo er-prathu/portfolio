@@ -197,3 +197,12 @@ test('photoreal pass: worn satin desk, real mug and books, branched tree, contac
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'textures', id, '512', f + '.jpg')), `${id}/512/${f}.jpg`);
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'textures', 'walnut_veneer', '1024', 'diff.jpg')));
 });
+
+test('the coastal room is the default, the classic one stays reachable, and test handles exist on localhost only', () => {
+  const room = fs.readFileSync(path.join(__dirname, '..', 'room.html'), 'utf8');
+  const pick = new Function('sceneQ', 'return ' + room.match(/let V2 = (.+?), v2 = null;/)[1]);
+  const v2 = q => pick(new URLSearchParams(q));
+  assert.deepEqual(['', 'scene=v2', 'scene=classic', 'v2failed=1', 'scene=v2&v2failed=1'].map(v2), [true, true, false, false, false]);
+  for (const h of room.match(/^.*window\.__desk(Life|Window)? = .*$/gm)) assert.match(h, /^\s*if \(DEV\)/);
+  for (const q of ['quality', 'mood', 'keepimages', 'perf']) assert.match(room, new RegExp(`DEV && (V2 && )?sceneQ\\.(get|has)\\('${q}'\\)`));
+});

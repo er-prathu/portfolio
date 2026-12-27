@@ -52,6 +52,23 @@ for (const id of fs.readdirSync(path.join(ROOT, 'models'))) {
   if (fs.existsSync(path.join(ROOT, tex))) for (const f of fs.readdirSync(path.join(ROOT, tex))) copy(path.join(tex, f));
 }
 
+// the coastal room (room.html's default): its module, models, runtime sky and sea, and baked light
+const v2Hash = require('crypto').createHash('sha256');
+(function v2(dir) {
+  if (!fs.existsSync(path.join(ROOT, dir))) return;
+  for (const f of fs.readdirSync(path.join(ROOT, dir))) {
+    const p = path.join(dir, f);
+    if (fs.statSync(path.join(ROOT, p)).isDirectory()) v2(p);
+    else if (/\.(js|glb|glsl|json|jpg|png|bin)$/i.test(f)) { copy(p); v2Hash.update(p.split(path.sep).join('/')).update(fs.readFileSync(path.join(ROOT, p))); }
+  }
+})('scene-v2');
+// its files are cached for a week, so each release asks for them under its own version
+{
+  const page = path.join(OUT, 'room.html'), html = fs.readFileSync(page, 'utf8'), src = "'scene-v2/scene-v2.js'; el.onload";
+  if (!html.includes(src)) throw new Error('room.html: the scene-v2.js address to stamp was not found');
+  fs.writeFileSync(page, html.replace(src, src.replace(".js'", `.js?v=${v2Hash.digest('hex').slice(0, 10)}'`)));
+}
+
 // scanned surface textures (Poly Haven, CC0) for the high-quality tier: textures/<asset>/{diff,nor,rough}.jpg
 if (fs.existsSync(path.join(ROOT, 'textures'))) {
   for (const id of fs.readdirSync(path.join(ROOT, 'textures'))) {
@@ -75,6 +92,8 @@ fs.writeFileSync(path.join(OUT, '_headers'), [
   '/models/*',
   '  Cache-Control: public, max-age=604800',
   '/textures/*',
+  '  Cache-Control: public, max-age=604800',
+  '/scene-v2/*',
   '  Cache-Control: public, max-age=604800',
   '',
 ].join('\n'));

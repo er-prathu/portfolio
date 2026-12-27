@@ -59,6 +59,16 @@ If it fails: Worker → **Observability → Logs**. Log lines are events like `c
 4. Set `CONTACT_FROM_EMAIL` to e.g. `Portfolio <contact@prathameshpatil.dev>`, `CONTACT_EMAIL` to any inbox,
    update `ALLOWED_ORIGIN`.
 
+## The two 3D rooms, and going back
+
+`/room` opens the coastal room (`scene-v2/`). `/room?scene=classic` opens the previous one, and the page switches to it by
+itself if the coastal room can't load.
+
+- **Undo a release at once:** Cloudflare → Workers & Pages → portfolio → Deployments → pick the earlier one → Rollback. The next
+  push to `main` deploys again, so follow it with one of the two below.
+- **Make the classic room the default again:** in `room.html`, change `sceneQ.get('scene') !== 'classic'` to `=== 'v2'`, push.
+- **Undo the whole change:** `git revert <commit>`, push. The last release before the coastal room was `ec80ed3`.
+
 ## What the Worker serves besides files
 
 - `POST /api/contact`: the contact form (above).

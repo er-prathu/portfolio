@@ -506,6 +506,13 @@
   }
   @media (prefers-reduced-motion: reduce) { .remote, .remote.leaving { animation: none; transform: rotate(-4deg); } }
   html.text-mode .remote { display: none !important; }
+  /* a phone held sideways: the remote and the TV's menu fit between the header and the section bar, every button in reach */
+  @media (max-height: 460px) and (orientation: landscape) {
+    body .remote { transform-origin: 100% 100%; scale: .66; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); }
+    body .tvmenu { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); padding: 6px 8px; width: 190px; }
+    body .tvmenu .label, body .tvmenu-keys { display: none; }
+    body .tvmenu button { padding: 7px 10px; font-size: 13px; }
+  }
   .vignette, .grain { transition: opacity 2s; }
   body.is-day .vignette { opacity: .45; }
   body.is-day .grain { opacity: .3; }
@@ -688,6 +695,35 @@
   .quick button[hidden] { display: none; }
   .intro .hint { color: var(--ink-2); font-size: 14px; max-width: 40ch; }
   .intro .hint b { color: var(--ink); font-weight: 500; }
+  /* the v2 room is paler than the original by day: a soft shade behind the words keeps them readable */
+  .v2 .intro::before { content: ""; position: absolute; inset: -70px -90px -60px -60px; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 1.2s; background: radial-gradient(closest-side, rgba(16,11,7,.62), rgba(16,11,7,.4) 55%, transparent); }
+  .v2 body.is-day .intro::before { opacity: 1; }
+  /* v2 on touch screens: the words never swallow a tap meant for the desk behind them, small targets reach 44px, the tab
+     bar's type is readable, and the two smallest phones get a layout of their own */
+  .v2:not(.text-mode) :is(.intro, .hero-cta) { pointer-events: none; }
+  .v2:not(.text-mode) .intro :is(a, button) { pointer-events: auto; }
+  @media (pointer: coarse) {
+    .v2:not(.text-mode) :is(.nav, .intro) :is(a, button) { position: relative; }
+    .v2:not(.text-mode) :is(.nav, .intro) :is(a, button)::after { content: ""; position: absolute; inset: 50% 0 auto; height: 44px; transform: translateY(-50%); }
+    .v2 .dock a { font-size: 10.5px; letter-spacing: .03em; padding-top: 17px; padding-bottom: 17px; }
+  }
+  @media (max-width: 374px) {
+    .v2 .dock a { font-size: 10px; letter-spacing: 0; }
+    .v2 .nav { gap: 6px; padding-left: 12px; padding-right: 12px; }
+    .v2 .nav .btn { padding-left: 9px; padding-right: 9px; letter-spacing: .04em; }
+    .v2:not(.text-mode) .intro h1 { font-size: 19px !important; }
+    .v2:not(.text-mode) .hero-lede { font-size: 12.5px; line-height: 1.4; margin-bottom: 8px; }
+  }
+  @media (max-width: 760px) and (max-height: 430px) and (orientation: landscape) {   /* a small phone held sideways: the words left, the set right of them */
+    .v2:not(.text-mode) .intro { top: calc(52px + var(--bar-h, 0px)); bottom: auto; left: max(16px, env(safe-area-inset-left, 0px)); right: auto; width: 38vw; max-width: 38vw; }
+    .v2:not(.text-mode) .intro h1 { font-size: 15px !important; margin: 0 0 6px !important; }
+    .v2:not(.text-mode) .intro h1 .hl { display: block; }
+    .v2:not(.text-mode) .intro :is(.hero-lede, .hint, .label) { display: none; }
+    .v2:not(.text-mode) .hero-cta { gap: 6px; margin: 0; }
+    .v2:not(.text-mode) .hero-cta .btn { min-height: 34px; padding: 0 6px; font-size: 9.5px; letter-spacing: .03em; }
+  }
+  @media (min-width: 761px) and (max-height: 500px) and (pointer: coarse) { .v2:not(.text-mode) .intro { max-width: 34vw; } .v2:not(.text-mode) .hero-cta .btn { padding: 0 8px; } }
+  @media (min-width: 761px) and (min-height: 501px) and (pointer: coarse) { html.v2:not(.text-mode) .quick { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } }   /* tablets: clear of the tab bar */
   body.is-day .intro { text-shadow: 0 1px 14px rgba(0,0,0,.8), 0 0 3px rgba(0,0,0,.55); }   /* the small caption sits over bright sky by day */
   body.sheet-open .intro, body.exploring .intro { opacity: 0; transform: translateY(12px); }
   .intro > * { opacity: 0; transform: translateY(14px); transition: opacity .9s, transform .9s cubic-bezier(.2,.8,.2,1); }
@@ -2102,6 +2138,36 @@
   // desktops and laptops get the costlier materials (fabric sheen, glass that refracts); phones and tablets keep the light ones
   const rich = !lite && !touchDev && new URLSearchParams(location.search).get('hq') !== '0';
   let cityActive = false, cityDone = null, cityRun = null;   // the city intro (see below)
+  /* The coastal room built in Blender (scene-v2/) is the default. Only its files are downloaded, never this file's own models
+     and photograph. ?scene=classic opens the previous room, and so does the page by itself if the coastal one can't load. */
+  const DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);   // test handles and review switches exist on the developer's computer only
+  const sceneQ = new URLSearchParams(location.search);
+  let V2 = sceneQ.get('scene') !== 'classic' && !sceneQ.has('v2failed'), v2 = null;
+  if (V2) root.classList.add('v2');
+  /* v2 quality: HIGH (2), MEDIUM (1), LOW (0), each with one or two resolutions, as a ladder of rungs [level, pixel ratio].
+     The device picks where to start; measured frame times (adaptV2) move it from there. The original room's test ("4 cores
+     or fewer is a weak phone") can't be used: every iPhone reports 4, so all of them got no anti-aliasing at 1x.
+     On localhost ?quality=high|medium|low fixes a level and ?perf=1 shows the numbers. */
+  let Q = null;
+  function v2Quality(gl) {
+    const LV = ['low', 'medium', 'high'], real = devicePixelRatio || 1, mem = navigator.deviceMemory || 0, cores = navigator.hardwareConcurrency || 8;
+    const ex = gl.getExtension('WEBGL_debug_renderer_info'), gpu = String(gl.getParameter(ex ? ex.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), samples = gl.getParameter(gl.SAMPLES);
+    const ladder = touchDev ? [[2, 2], [2, 1.75], [1, 1.5], [1, 1.25], [0, 1.25], [0, 1]] : [[2, 2], [2, 1.5], [1, 1.5], [1, 1.25], [1, 1], [0, 1], [0, .75]];
+    const rungs = ladder.map(([t, d]) => [t, Math.min(d, real)]).filter(([t, d], i, a) => !i || a[i - 1][0] !== t || a[i - 1][1] !== d);
+    const first = t => Math.max(0, rungs.findIndex(x => x[0] <= t)), side = Math.min(screen.width, screen.height);
+    let t, why;
+    if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) { t = 0; why = 'software rendering'; }
+    else if (touchDev && /iPhone|iPad|Macintosh/.test(navigator.userAgent)) { t = side === 375 || side === 414 || side < 375 ? 1 : 2; why = 'Apple, by screen size'; }   // 390 points and wider (not 414): A14 or newer
+    else if (touchDev) { t = mem && mem <= 3 || cores <= 4 ? 0 : mem >= 8 && cores >= 8 ? 2 : 1; why = 'phone memory and cores'; }
+    else { t = /nvidia|geforce|radeon (rx|pro)|apple m\d|\barc\b/i.test(gpu) ? 2 : mem && mem <= 2 ? 0 : 1; why = 'graphics chip'; }
+    let i = first(t), fixed = false;
+    try { const k = JSON.parse(localStorage.getItem('desk-v2-quality')); if (k && k.n === rungs.length && Date.now() - k.at < 864e5) { i = Math.min(rungs.length - 1, Math.max(0, k.i)); why = 'measured last time'; } } catch (e) {}
+    const ask = LV.indexOf(DEV && sceneQ.get('quality')); if (ask >= 0) { i = first(ask); fixed = true; why = 'asked for in the address'; }
+    else if (sceneQ.get('lite') === '1') { i = first(0); fixed = true; why = 'lite=1'; }
+    else if (glLostBefore) { i = Math.max(i, first(1)); if (sessionStorage.getItem('desk-v2-lost') > 1) i = first(0); why = 'graphics memory ran out before'; }
+    return { rungs, i, fixed, why, gpu, samples, cores, get tier() { return rungs[this.i][0]; }, get name() { return LV[this.tier]; }, first, best: glLostBefore ? i : 0, idle: false, fps: 0, ms: 0, log: [] };
+  }
+  if (V2) $('#gl').setAttribute('aria-label', 'A 3D desk in front of a window onto a beach and the sea. Objects on the desk open sections of the portfolio.');
   const fail3d = why => {
     if (failed3d) return; failed3d = true;
     console.warn('3D desk unavailable, showing the text version:', why);
@@ -2117,16 +2183,24 @@
   try {
     // MSAA everywhere but the lite scene: without it a phone drew the palm fronds and every thin edge as stair-steps.
     // (The weak devices that get lite, by memory, cores or a lost context, are known before this line.)
-    renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: !touchDev || !lite, powerPreference: touchDev ? 'default' : 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: !touchDev || !lite || V2, powerPreference: touchDev ? 'default' : 'high-performance' });
   } catch (e) { fallback(); return; }
   {
     const gl = renderer.getContext();
     const fragU = gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) || 1024;
     if (touchDev && fragU < 512) lite = true;
+    if (V2 && !renderer.capabilities.isWebGL2) { console.warn('scene v2 needs WebGL 2: keeping the original room'); V2 = false; root.classList.remove('v2'); }
+    if (V2) { Q = v2Quality(gl); lite = Q.tier === 0; }
   }
   $('#gl').addEventListener('webglcontextlost', e => {
     e.preventDefault();
     try { sessionStorage.setItem('desk-gl-lost', '1'); } catch (err) {}   // the next visit this session starts in lite mode
+    // v2: come back once or twice on a lighter level, unless a half-written message would be lost; then the text page
+    if (V2 && !failed3d) {
+      let n = 9; try { n = +(sessionStorage.getItem('desk-v2-lost') || 0) + 1; sessionStorage.setItem('desk-v2-lost', n); } catch (err) {}
+      const typed = $$('form input, form textarea').some(x => x.type !== 'hidden' && x.value && x.value !== x.defaultValue);
+      if (n <= 2 && !typed) { failed3d = true; const back = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', back); setTimeout(() => location.reload(), 400); }; document.addEventListener('visibilitychange', back); back(); return; }
+    }
     fail3d('WebGL context lost');
   });
 
@@ -2726,7 +2800,8 @@
      W holds the live mix (tweened); the render loop reads it for rain on the glass and outside, fog banks between the
      building layers, lightning, and stars on clear nights. */
   // the room's own ambience until live weather arrives (or when it can't): the rainy night of the original design
-  const AMBIENT = { rain: 1, storm: 0, fog: .15, clear: 0, cloud: .8, snow: 0 };
+  // (the v2 coast starts under a fair sky, so its sunset and daylight show; live weather takes over in both)
+  const AMBIENT = V2 ? { rain: 0, storm: 0, fog: 0, clear: .7, cloud: .35, snow: 0 } : { rain: 1, storm: 0, fog: .15, clear: 0, cloud: .8, snow: 0 };
   const W = Object.assign({ flash: 0 }, AMBIENT);
   // snow: a GPU particle field outside the glass; the shader does the falling and the drift, the CPU only sets time
   const SNOW_N = isPhone() ? 450 : 1100;
@@ -2875,7 +2950,7 @@
   const trailTex = canvasTex(256, 8, g => { g.clearRect(0, 0, 256, 8); const gr = g.createLinearGradient(0, 0, 256, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.8, 'rgba(255,255,255,.75)'); gr.addColorStop(1, 'rgba(255,255,255,1)'); g.fillStyle = gr; g.fillRect(0, 2, 256, 4); });
   const contrail = new T.Mesh(new T.PlaneGeometry(2.2, .03), new T.MeshBasicMaterial({ map: trailTex.t, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false }));
   cityGroup.add(contrail);
-  window.__deskLife = { birds, flock, drift, twinkles, contrail };   // for testing
+  if (DEV) window.__deskLife = { birds, flock, drift, twinkles, contrail };   // for testing
 
   /* ---------- the view from the window: the coast at sunset (pano.js, a CC0 photograph) far outside the glass ----------
      Each pixel looks up the panorama in its own direction, so moving or looking around shows the view a real window
@@ -2886,7 +2961,7 @@
   liveBack.position.set(0, 3, -11.6); liveBack.visible = false; liveBack.renderOrder = -2;
   scene.add(liveBack);
   function startLive() {
-    if (live || !window.Pano) return;
+    if (V2 || live || !window.Pano) return;
     const view = window.Pano.windowView(T, { lift: .03, wide: 2, center: .445, reduce, small: touchDev });
     view.ready.then(() => {
       if (failed3d) return;
@@ -2973,6 +3048,7 @@
     m.position.set(x, y, z); m.rotation.y = ry; m.scale.setScalar(sc); m.castShadow = !lite; m.frustumCulled = false;
     palms.add(m);
   });
+  const V2_SHELL = V2 ? scene.children.slice() : [];   // everything so far (walls, window, view) is what the v2 room replaces
 
   /* ---------- desk ---------- */
   /* walnut: long flowing grain with cathedral arcs, pores and colour drift */
@@ -3049,7 +3125,7 @@
       g.font = '800 74px Syne, sans-serif'; g.fillText('PRATHAMESH', 36, 158, w - 72);
       g.fillText('PATIL', 36, 236);
       g.shadowBlur = 0; g.fillStyle = '#E8913C'; g.beginPath(); g.arc(36 + g.measureText('PATIL').width + 14, 228, 8, 0, 7); g.fill();
-      g.fillStyle = 'rgba(235,240,255,.85)'; g.font = '500 15px "JetBrains Mono", monospace'; g.fillText('SENIOR SOFTWARE ENGINEER · WEBMD', 38, 278);
+      g.fillStyle = 'rgba(235,240,255,.85)'; g.font = '500 17px "JetBrains Mono", monospace'; g.fillText('SENIOR FULL STACK ENGINEER', 38, 278);
       if (FEST) { g.fillStyle = '#ffb35c'; g.shadowColor = 'rgba(255,170,80,.7)'; g.shadowBlur = 10; g.font = '700 21px Sora, sans-serif'; g.fillText(FEST === 'diwali' ? 'HAPPY DIWALI' : 'MERRY CHRISTMAS', 38, 318); g.shadowBlur = 0; }
       g.textAlign = 'center';
     } else {
@@ -3083,7 +3159,8 @@
   // the door swings inward on a hinge along its top edge (a = 0 shut, ~1.35 fully open)
   const FLAP_TOP = .053 + .013, FLAP_Z = VF + .0078;
   const flapHinge = { a: -.05 };
-  const setFlap = () => { const a = flapHinge.a; flap.rotation.x = a; flap.position.y = FLAP_TOP - .013 * Math.cos(a); flap.position.z = FLAP_Z - .013 * Math.sin(a); };
+  let v2Door = null;   // v2: the modelled door, hinged on its own top edge
+  const setFlap = () => { const a = flapHinge.a; if (v2Door) { v2Door.rotation.x = a + .05; return; } flap.rotation.x = a; flap.position.y = FLAP_TOP - .013 * Math.cos(a); flap.position.z = FLAP_Z - .013 * Math.sin(a); };
   tv.add(put(box(.12, .036, .006, std(0x020303, .12, .15), .002), .135, .046, VF + .0045));                   // smoked display window
   let vfdMsg = null;   // what the deck says while a tape is handled: 'LOAD', 'EJECT', or a running counter
   const vfd = canvasTex(256, 76, (g, w, h, t = 0) => {   // what glows behind the glass: the clock, and the deck's status
@@ -3293,7 +3370,7 @@
       }
       g.restore();
       const b = fade(T, 4.9, 5.3, 8.3, 8.6);
-      if (b > 0) { g.fillStyle = `rgba(${CREAM},${b})`; g.font = '700 24px "JetBrains Mono", monospace'; spaced(g, 'SENIOR SOFTWARE ENGINEER', w / 2, h * .57, 3); }
+      if (b > 0) { g.fillStyle = `rgba(${CREAM},${b})`; g.font = '700 24px "JetBrains Mono", monospace'; spaced(g, 'SENIOR FULL STACK ENGINEER', w / 2, h * .57, 3); }
       // typed on, two lines
       const L1 = 'Building scalable applications and', L2 = 'exploring the future of AI-powered development.';
       const n = Math.floor(clamp01((T - 5.6) / 1.9) * (L1.length + L2.length));
@@ -3681,7 +3758,7 @@
   // unlock audio on the visitor's first click or key press anywhere (a silent start), so the TV can play when it powers on
   const unlock = () => { if (sfx.on) audio(); removeEventListener('pointerdown', unlock, true); removeEventListener('keydown', unlock, true); };
   addEventListener('pointerdown', unlock, true); addEventListener('keydown', unlock, true);
-  $('#modeBtn').addEventListener('click', () => { if (root.classList.contains('text-mode') && tvSet.state !== 'IDLE') backToIdle(); });   // text mode: the set goes quiet
+  $('#modeBtn').addEventListener('click', () => { if (root.classList.contains('text-mode') && tvSet.state !== 'IDLE') backToIdle(); if (V2 && !v2 && !mode3d && !root.classList.contains('text-mode')) location.reload(); });   // text mode: the set goes quiet
   // a hidden tab: the picture already stops with the render loop; stop sound and video too, and pick them up on return
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (sfx.ctx) sfx.ctx.suspend(); if (tvSet.videoOk && tvSet.state === 'PLAYING_INTRO') tvSet.video.pause(); }
@@ -3935,7 +4012,7 @@
   hotspot(introTape, 'about', ''); parkTape();
 
   /* ---------- books (Stack) ---------- */
-  const BKX = -.64, BKZ = DZ + .1;   // back at the far left beside the plant (the reference's front-left is flat papers, not a tall stack)
+  const BKX = V2 ? .473 : -.64, BKZ = V2 ? DZ - .035 : DZ + .1;   // back at the far left beside the plant (the reference's front-left is flat papers, not a tall stack)
   const books = new T.Group(); put(books, BKX, DY, BKZ); books.rotation.y = .28;
   const spines = [['SYSTEM DESIGN', '#c48a52', 0x1f2b30], ['RAG & VECTORS', '#93b2ad', 0x33261f], ['LARAVEL', '#cfc6b6', 0x26292c]];
   /* page block: cream paper edges with fine leaf lines, so the stack reads as real books rather than slabs */
@@ -3961,6 +4038,7 @@
     b.rotation.y = (i % 2 ? -1 : 1) * .05 * i + (Math.random() - .5) * .03;
     books.add(put(b, (Math.random() - .5) * .006, by + th / 2, 0)); by += th;
   });
+  if (V2) by = .198;   // the modelled stack is taller
   hotspot(books, 'stack', 'Books · <b>Skills</b>');
 
   /* ---------- mug, pen cup, notebook, remote ---------- */
@@ -3984,7 +4062,7 @@
   hotspot(mug, null, 'Coffee · <b>still warm</b>'); mug.userData.hot.action = () => {
     steamBoost = 1; if (!reduce) G.fromTo(mug.rotation, { z: 0 }, { z: .05, duration: .12, yoyo: true, repeat: 3, ease: 'sine.inOut', onComplete: () => { mug.rotation.z = 0; } });
   };
-  const CUPX = -.74, CUPZ = DZ + .34;   // front-left, cut by the frame edge like the reference's
+  const CUPX = V2 ? .725 : -.74, CUPZ = DZ + (V2 ? .035 : .34);   // front-left, cut by the frame edge like the reference's
   const cup = new T.Group(); put(cup, CUPX, DY, CUPZ);
   let tumbler = null;
   if (rich) {
@@ -4037,8 +4115,8 @@
   } else cup.add(put(mesh(new T.CylinderGeometry(.038, .034, .1, 22), std(0x2b2f33, .45, .3)), 0, .05, 0));   // phones: the plain steel pot
   [[.01, .0, '#E8913C'], [-.012, .008, '#EDE7DC'], [.004, -.012, '#2E6B72']].forEach(([x, z, c], i) => { const p = mesh(new T.CylinderGeometry(.0045, .0045, .15, 8), std(new T.Color(c).getHex(), .5)); p.rotation.set(z * 8, 0, x * 8); cup.add(put(p, x, .1, z)); });
   scene.add(cup);
-  const NBX = -.36, NBZ = DZ + .3;   // the open notebook lies front-left, in the lamp's pool
-  const nb = new T.Group(); put(nb, NBX, DY, NBZ); nb.rotation.y = .16;
+  const NBX = V2 ? -.278 : -.36, NBZ = DZ + (V2 ? .24 : .3);   // the open notebook lies front-left, in the lamp's pool
+  const nb = new T.Group(); put(nb, NBX, DY, NBZ); nb.rotation.y = V2 ? .05 : .16;
   const pageTex = canvasTex(256, 360, g => { g.fillStyle = '#ece6d8'; g.fillRect(0, 0, 256, 360); g.strokeStyle = 'rgba(46,107,114,.35)'; g.lineWidth = 1; for (let y = 40; y < 360; y += 16) { g.beginPath(); g.moveTo(14, y); g.lineTo(242, y); g.stroke(); } g.fillStyle = 'rgba(30,30,30,.55)'; g.font = '500 15px "JetBrains Mono", monospace'; ['// todo', 'lead engine', 'figma skill → docs', 'read: DDIA ch.5'].forEach((s, i) => g.fillText(s, 18, 54 + i * 32)); }, true);
   nb.add(put(box(.17, .008, .24, std(0x2a2e31, .7), .003), 0, .004, 0));
   const pageM = new T.Mesh(new T.PlaneGeometry(.155, .225), std(0xb4ad9f, .92, 0, { map: pageTex.t })); pageM.rotation.x = -Math.PI / 2; nb.add(put(pageM, 0, .0085, 0));
@@ -4072,8 +4150,8 @@
     g.fillStyle = 'rgba(237,231,220,.35)'; rrect(g, 130, 712, 100, 6, 3); g.fill();
     g.fillStyle = '#E8913C'; g.textAlign = 'center'; g.font = '500 15px Sora, sans-serif'; g.fillText('TAP TO SAY HI', w / 2, 672);
   }, true);
-  const PHX = .49;   // clear of the project tapes: from the phone-portrait camera it used to cover the Work stack and steal its taps
-  const phone = new T.Group(); put(phone, PHX, DY, DZ + .3); phone.rotation.y = -.3;
+  const PHX = V2 ? .725 : .49, PHZ = DZ + (V2 ? .24 : .3);   // clear of the project tapes: from the phone-portrait camera it used to cover the Work stack and steal its taps
+  const phone = new T.Group(); put(phone, PHX, DY, PHZ); phone.rotation.y = -.3;
   const standMat = std(0x1d2124, .5, .5);
   phone.add(put(box(.085, .01, .075, standMat), 0, .005, 0));
   phone.add(put(box(.085, .016, .008, standMat), 0, .016, .03));
@@ -4124,7 +4202,7 @@
   const hitPad = (group, w, h, d, y = h / 2) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), padMat); m.position.y = y; group.add(m); return group; };
 
   /* pocket computer: a late-70s portable with an amber LCD strip and a full keyboard; opens the terminal */
-  const PCX = .27, PCZ = DZ + .27;
+  const PCX = V2 ? .55 : .27, PCZ = DZ + (V2 ? .215 : .27);
   const pc = new T.Group(); put(pc, PCX, DY, PCZ); pc.rotation.y = -.12;
   pc.add(put(box(.2, .018, .118, std(0x1f1e1b, .55, .12), .005), 0, .009, 0));
   pc.add(put(box(.204, .004, .122, std(0x141311, .7), .002), 0, .002, 0));                       // darker base plate
@@ -4150,7 +4228,7 @@
   deskTick.push(t => { const b = Math.floor(t * 2); if (b !== pcBlink) { pcBlink = b; pcLcdTex.draw(t); } });
 
   /* laptop: an open aluminium laptop left of the set, in the lamp's pool. Its screen lists the featured projects; it opens Projects. */
-  const LTX = -.38, LTZ = DZ - .1;   // left of the set, under the lamp: in plain view from the home shot
+  const LTX = V2 ? -.66 : -.38, LTZ = DZ + (V2 ? .22 : -.1);   // left of the set, under the lamp: in plain view from the home shot
   const lt = new T.Group(); put(lt, LTX, DY, LTZ); lt.rotation.y = .3; lt.scale.setScalar(.9);
   const ltAl = std(0x9fa2a5, .36, .85), ltDark = std(0x141517, .55, .2);
   if (!lite) { ltAl.roughnessMap = roughPaint(256, 256, (g, w, h) => {   // brushed aluminium: fine streaks along the length, so highlights stretch instead of pooling
@@ -4224,7 +4302,7 @@
   }
 
   /* floppy disk on the notebook: the résumé */
-  const flop = new T.Group(); put(flop, -.31, DY + .0092, DZ + .33); flop.rotation.y = .42;
+  const flop = new T.Group(); put(flop, V2 ? -.262 : -.31, DY + .0092, DZ + (V2 ? .285 : .33)); flop.rotation.y = .42;
   flop.add(put(box(.09, .0033, .094, std(0x1e2125, .45, .1), .0012), 0, .00165, 0));
   flop.add(put(box(.05, .0037, .032, std(0xbfc2c6, .28, .9), .0008), .006, .00185, -.031));        // sliding metal shutter
   const flopTex = canvasTex(256, 200, g => { g.fillStyle = '#efe8d8'; g.fillRect(0, 0, 256, 200); g.fillStyle = '#E8913C'; g.fillRect(0, 0, 256, 18); g.strokeStyle = 'rgba(46,107,114,.35)'; for (let y = 64; y < 200; y += 30) { g.beginPath(); g.moveTo(12, y); g.lineTo(244, y); g.stroke(); } g.fillStyle = '#1d1a16'; g.font = '700 34px "JetBrains Mono", monospace'; g.fillText('RESUME', 16, 88); g.font = '500 22px "JetBrains Mono", monospace'; g.fillText('P. PATIL · 2026', 16, 148); }, true);
@@ -4431,7 +4509,7 @@
   const winHot = new T.Group();
   const CSW = OX - .051, CSH = TRY - .025 - (OY0 + .028), CSY = (OY0 + .028 + TRY - .025) / 2;   // one casement, inside the jambs
   const sashGlass = new T.MeshPhysicalMaterial({ color: 0xbfd8dc, transparent: true, opacity: .1, roughness: .04, metalness: 0, clearcoat: 1, clearcoatRoughness: .05, depthWrite: false, side: T.DoubleSide });
-  const sashes = [-1, 1].map(side => {
+  let sashes = [-1, 1].map(side => {
     const hinge = new T.Group(); put(hinge, side * (OX - .03), CSY, WZ - .02);          // hinged on the outer jamb, opening outwards
     const inner = new T.Group(); inner.position.x = -side * CSW / 2; hinge.add(inner);
     [[0, CSH / 2 - .016, CSW, .032], [0, -CSH / 2 + .016, CSW, .032], [side * (CSW / 2 - .016), 0, .032, CSH], [-side * (CSW / 2 - .016), 0, .032, CSH]]
@@ -4456,7 +4534,8 @@
   /* the curtains draw: click either one. Each keeps its outer edge on the wall and stretches across to meet the other in
      the middle, so the folds open out as the linen is pulled, as they would. */
   const curtainState = { closed: false, at: 0, k: 1 };
-  const setCurtains = () => { curtains.forEach(c => { c.scale.x = curtainState.k; c.position.x = c.userData.side * (OX + .33 - .17 * curtainState.k); }); shadowDirty = Math.max(shadowDirty, 2); };
+  let v2Curtains = null;   // v2: draws the modelled curtains the same way
+  const setCurtains = () => { if (v2Curtains) v2Curtains(curtainState.k); else curtains.forEach(c => { c.scale.x = curtainState.k; c.position.x = c.userData.side * (OX + .33 - .17 * curtainState.k); }); shadowDirty = Math.max(shadowDirty, 2); };
   act(curtainHot, 'Curtains · <b>Close</b>', () => {
     const now = performance.now(); if (now - curtainState.at < 450) return;
     curtainState.at = now; curtainState.closed = !curtainState.closed; sndClick();
@@ -4478,7 +4557,7 @@
     if (plant.visible && breeze.uWind.value > .001) plant.children.forEach((c, i) => { if (c.userData.a0 !== undefined) c.rotation.y = c.userData.a0 + breeze.uWind.value * .06 * Math.sin(t * 1.7 + i); });
   });
   breezeLeaves(leafMat);
-  window.__deskWindow = { toggle: () => winHot.userData.hot.action(), state: winState, breeze, sashes, curtains: () => curtainHot.userData.hot.action(), curtainState };   // for testing
+  if (DEV) window.__deskWindow = { toggle: () => winHot.userData.hot.action(), state: winState, breeze, sashes, curtains: () => curtainHot.userData.hot.action(), curtainState };   // for testing
 
   /* ---------- a side table beside the desk, and the game console on it; click the console to play Cookie Chase ---------- */
   const STX = 1.06, STZ = DZ - .1, STY = .74;   // a little lower than the desk, standing just off its right end
@@ -4515,7 +4594,7 @@
   const gltfLoader = T.GLTFLoader ? new T.GLTFLoader() : null;
   const models = {};
   let modelBulb = null;
-  const loadModel = (id, done) => gltfLoader && gltfLoader.load(`models/${id}/${id}_1k.json` /* glTF JSON with its buffer embedded: artifacts serve .json + .jpg */, g => {
+  const loadModel = (id, done) => !V2 && gltfLoader && gltfLoader.load(`models/${id}/${id}_1k.json` /* glTF JSON with its buffer embedded: artifacts serve .json + .jpg */, g => {
     g.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.material.envMapIntensity = .55; if (o.material.map) o.material.map.anisotropy = 4; } });
     models[id] = g.scene; done(g.scene); shadowDirty = Math.max(shadowDirty, 2);
     if (typeof solids !== 'undefined') solids = null;   // double-click-to-move rebuilds its surface list with the model in it
@@ -4550,6 +4629,34 @@
     plant.visible = false;
     m.scale.setScalar(.68); m.rotation.y = .9; scene.add(put(m, PLX - .05, DY, PLZ));   // big and cut by the frame edge, as in the reference
     m.traverse(o => { if (o.isMesh && /leaves/i.test(o.material.name)) { o.material.color.setScalar(.62); breezeLeaves(o.material); } });   // deeper, darker green
+  });
+  // the mug modelled in Blender (subdivided body, swept handle, coffee 1.4 cm below the rim); it keeps the page's glaze,
+  // the hover note and the steam, and the turned mug above stays until it arrives
+  loadModel('coffee_mug', m => {
+    const coffee = std(0x2a160b, .2);
+    m.traverse(o => { if (o.isMesh) o.material = /coffee/i.test(o.name) || /coffee/i.test(o.material.name) ? coffee : ceramic; });
+    mug.children.forEach(c => { c.visible = false; });
+    mug.add(m);
+  });
+  // the walnut desk modelled in Blender (desk-walnut.glb: 162 × 74 × 77.5 cm, 4.5 cm top, origin on the floor at its centre,
+  // front toward +z, so it drops into the desk group as is). Its wear map (scratches, cup rings, the rubbed front edge) lives
+  // in the clearcoat roughness on a second UV set; r147 only reads uv2 for AO and light maps, so the shader is patched to
+  // sample that one map with uv2. The procedural desk stays until the model arrives.
+  loadModel('desk_walnut', m => {
+    m.traverse(o => {
+      if (!o.isMesh || !o.material.clearcoatRoughnessMap || !o.geometry.attributes.uv2) return;
+      const mat = o.material;
+      mat.onBeforeCompile = sh => {
+        sh.vertexShader = 'varying vec2 vWearUv;\n' + (/attribute vec2 uv2;/.test(sh.vertexShader) ? '' : 'attribute vec2 uv2;\n') +
+          sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n\tvWearUv = uv2;');
+        sh.fragmentShader = 'varying vec2 vWearUv;\n' + sh.fragmentShader.replace('#include <lights_physical_fragment>',
+          T.ShaderChunk.lights_physical_fragment.replace('texture2D( clearcoatRoughnessMap, vUv )', 'texture2D( clearcoatRoughnessMap, vWearUv )'));
+      };
+      mat.customProgramCacheKey = () => 'desk-wear-uv2';
+      mat.needsUpdate = true;
+    });
+    desk.children.forEach(c => { c.visible = false; });
+    desk.add(m);
   });
 
   /* ---------- framed degree (About) ---------- */
@@ -4807,7 +4914,7 @@
     g.fillStyle = '#E8913C'; g.font = '500 26px Sora, sans-serif'; g.fillText('NAVI MUMBAI', 300, 700);
     g.fillStyle = '#6C7378'; g.font = '500 18px Sora, sans-serif'; g.fillText('WEEKENDS · OPEN ROADS', 300, 760);
   }, true);
-  const poster = new T.Group(); put(poster, OX + .47, 1.45, WZ + .07); poster.scale.setScalar(1.25);   // on the window wall past the right curtain, cut by the frame edge (reference composition)
+  const poster = new T.Group(); put(poster, OX + (V2 ? .98 : .47), 1.45, WZ + .07); poster.scale.setScalar(1.25);   // on the window wall past the right curtain, cut by the frame edge (reference composition)
   poster.add(box(.5, .69, .02, std(0x111315, .4, .4)));
   poster.add(put(new T.Mesh(new T.PlaneGeometry(.46, .644), std(0xffffff, .8, 0, { map: posterTex.t, emissive: 0xffffff, emissiveMap: posterTex.t, emissiveIntensity: .12 })), 0, 0, .011));
   [helmet, poster].forEach(g => hotspot(g, 'about', g === helmet ? 'Helmet · <b>About</b>' : 'Poster · <b>About</b>'));
@@ -4868,17 +4975,18 @@
   scene.add(put(pendant, 0, 2.62, 2.1));
 
   /* ---------- contact shadows under everything that touches a surface ---------- */
-  contact(0, DZ, 1.95, 1.1, .5);
-  [[-.76, -.33], [.76, -.33], [-.76, .33], [.76, .33]].forEach(([x, z]) => contact(x, DZ + z, .17, .17, .6));
+  if (!V2) contact(0, DZ, 1.95, 1.1, .5);
+  if (!V2) [[-.76, -.33], [.76, -.33], [-.76, .33], [.76, .33]].forEach(([x, z]) => contact(x, DZ + z, .17, .17, .6));
   contact(-2.15, 3.0, 1.15, 1.1, .62, .003, 2.05);
   contact(-2.74, 1.0, .5, 1.65, .7); contact(2.76, 1.8, .55, 1.6, .7);
   contact(-2.62, 3.7, .42, .42, .5);
   const onDesk = DY + .0016;
-  contact(TVX, TVZ, .6, .44, .62, onDesk);                                   // TV + VCR
-  contact(.42, DZ + .04, .28, .17, .5, onDesk, .05); contact(.64, DZ + .1, .28, .17, .5, onDesk, -.09);   // tapes
-  contact(MUGX, MUGZ, .13, .13, .55, onDesk); contact(BKX, BKZ, .32, .38, .5, onDesk, .28); contact(PHX, DZ + .3, .13, .12, .45, onDesk);
-  contact(LAMPM.x, LAMPM.z, .2, .2, .5, onDesk); contact(PLX, PLZ, .28, .28, .55, onDesk); contact(CUPX, CUPZ, .1, .1, .5, onDesk);
-  contact(NBX, NBZ, .24, .3, .35, onDesk, .16); contact(.06, DZ + .3, .09, .2, .35, onDesk, .5);
+  if (!V2) contact(TVX, TVZ, .6, .44, .62, onDesk);                                   // TV + VCR
+  if (!V2) { contact(.42, DZ + .04, .28, .17, .5, onDesk, .05); contact(.64, DZ + .1, .28, .17, .5, onDesk, -.09); }   // tapes
+  if (!V2) { contact(MUGX, MUGZ, .13, .13, .55, onDesk); contact(BKX, BKZ, .32, .38, .5, onDesk, .28); } contact(PHX, PHZ, .13, .12, .45, onDesk);
+  if (V2) { contact(PCX, PCZ, .25, .16, .4, onDesk, -.12); contact(LTX, LTZ, .29, .21, .45, onDesk, .3); }
+  if (!V2) { contact(LAMPM.x, LAMPM.z, .2, .2, .5, onDesk); contact(PLX, PLZ, .28, .28, .55, onDesk); } contact(CUPX, CUPZ, .1, .1, .5, onDesk);
+  contact(NBX, NBZ, .24, .3, .35, onDesk, V2 ? .05 : .16); contact(.06, DZ + .3, .09, .2, .35, onDesk, .5);
   contact(2.72, 1.42, .3, .3, .5, TOP + .0016); contact(2.72, 2.32, .15, .15, .5, TOP + .0016);
   contact(FX, FZ, .22, .22, .45, SHELF_Y + .0016);
 
@@ -4919,7 +5027,7 @@
     s.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     return tex;
   }
-  const envNight = bakeEnv(false); let envDay = bakeEnv(true);
+  const envNight = V2 ? null : bakeEnv(false); let envDay = V2 ? null : bakeEnv(true);   // (v2 bakes its own, per mood)
   scene.environment = envNight;
 
   /* ---------- glow (cheap bloom) around bright sources ---------- */
@@ -4990,7 +5098,7 @@
         diyas.push({ f, halo: gl(0xff9a3c, .17, wp.x, wp.y, wp.z, .7), ph: Math.random() * 9 });
         contact(x, z, .1, .1, .5, (y > DY + .05 ? y : DY) + .002);
       }
-      diya(.27, DY, DZ + .34, .3); diya(.665, DY, DZ + .33, -.4); diya(.745, DY, DZ + .27, 1.2);   // on the desk, front right, in reach
+      if (V2) { diya(.17, DY, DZ + .31, .3); diya(.6, DY, DZ + .335, -.4); diya(-.42, DY, DZ + .32, 1.2); } else { diya(.27, DY, DZ + .34, .3); diya(.665, DY, DZ + .33, -.4); diya(.745, DY, DZ + .27, 1.2); }   // on the desk, front right, in reach
       diya(-.56, OY0 - .0125, WZ + .105, .2); diya(.56, OY0 - .0125, WZ + .105, -.3);                 // on the sill, framing the window
       const diyaLight = new T.PointLight(0xff9440, .55, 1.1, 2); diyaLight.position.set(.55, DY + .09, DZ + .3); scene.add(diyaLight);
       festTick.push(t => {
@@ -5169,7 +5277,7 @@
         fest.add(g); contact(x, z, w * 1.6, d * 1.6, .5, DY + .002);
       }
       gift(.555, DZ - .27, .075, .06, .07, 0x2e6b72, 0xd9b046, .3);
-      gift(.6, DZ - .15, .055, .045, .06, 0xb3202a, 0xece6d8, -.4);
+      gift(V2 ? .655 : .6, DZ - (V2 ? .1 : .15), .055, .045, .06, 0xb3202a, 0xece6d8, -.4);
 
       /* -- a wreath on the window's centre mullion, and a Santa hat on the TV -- */
       const wreath = new T.Group(); put(wreath, 0, 1.43, WINZ + .01);
@@ -5180,7 +5288,7 @@
       const bowM = std(0xb3202a, .5, .1);
       [-1, 1].forEach(s => { const lp = mesh(new T.TorusGeometry(.016, .006, 6, 16), bowM); lp.scale.set(1.3, .8, 1); wreath.add(put(lp, s * .019, -.07, .02)); const tail = box(.012, .05, .003, bowM, .001); tail.rotation.z = s * .3; wreath.add(put(tail, s * .012, -.1, .02)); });
       fest.add(wreath);
-      const hat = new T.Group(); put(hat, -.13, DY + VCR_H + .382, TVZ + .105); hat.rotation.z = .22; hat.rotation.y = .2;   // centred on the cabinet's front block, brim resting on its top
+      const hat = new T.Group(); put(hat, -.13, DY + VCR_H + (V2 ? .405 : .382), TVZ + (V2 ? .06 : .105)); hat.rotation.z = .22; hat.rotation.y = .2;   // centred on the cabinet's front block, brim resting on its top
       const felt = std(0xa81e24, .9);
       const cone = mesh(new T.ConeGeometry(.05, .12, 24, 4), felt), cp = cone.geometry.attributes.position;
       for (let k = 0; k < cp.count; k++) { const y = cp.getY(k) + .06; cp.setX(k, cp.getX(k) + y * y * 2.2); }   // the tip flops over
@@ -5321,6 +5429,13 @@
     tv:       { pos: [0, 1.14, .44],     look: [0, 1.1, -.5],
                 p: { pos: [0, 1.13, .9], look: [0, .99, -.5] } },           // in front of the set while it plays; on phones the set sits high, above the menu panel
   };
+  if (V2) Object.assign(SHOTS, {   // the same framings, aimed at where things stand on the v2 desk
+    work:     { pos: [-.46, 1.1, .34],  look: [-.64, .87, -.34],   p: { pos: [-.5, 1.18, .98], look: [-.62, .88, -.34] } },
+    lab:      { pos: [.52, 1.06, .24],  look: [.55, .85, -.32],     p: { pos: [.5, 1.12, .9], look: [.53, .8, -.32] } },
+    timeline: { pos: [.24, 1.04, .3],   look: [.34, .87, -.3],     p: { pos: [.28, 1.1, .92], look: [.34, .83, -.32] } },
+    stack:    { pos: [.3, 1.2, .3],     look: [.47, .89, -.52],    p: { pos: [.36, 1.2, .95], look: [.46, .88, -.5] } },
+    contact:  { pos: [.6, 1.0, .28],    look: [.725, .87, -.26],   p: { pos: [.6, 1.08, .85], look: [.7, .87, -.26] } },
+  });
   const camPos = new T.Vector3(), camLook = new T.Vector3();
   function shot(name) {
     const s = SHOTS[name], portrait = innerWidth / innerHeight < 1;
@@ -5550,6 +5665,7 @@
 
   /* ---------- resize ---------- */
   let lastW = 0, lastH = 0;
+  let lastFit = false;   // v2: set once the quality code below is ready
   function resize() {
     // mobile browsers fire resize as the address bar slides in and out: same width, small height change.
     // Only resize the canvas then; re-framing the camera every time made the view jump and blink.
@@ -5557,6 +5673,7 @@
     const barOnly = lastW && innerWidth === lastW && dh > 0 && dh < 160;
     lastW = innerWidth; lastH = innerHeight;
     renderer.setSize(innerWidth, innerHeight, false);
+    if (Q && lastFit) fitV2();
     if (barOnly) return;
     baseFov = innerWidth / innerHeight < 1 ? 64 : 40;   // portrait needs a wider lens to keep the desk in frame
     cityGroup.position.y = innerWidth / innerHeight < 1 ? .95 : 0;
@@ -5610,7 +5727,7 @@
       compile() { renderer.compile(sc, cam); },
       draw(t, d) {
         if (lite || off) { if (shown) { root.classList.remove('gl-grain'); shown = false; } return; }
-        const f = fps ? Math.floor(t * fps) : 0;
+        const f = fps && !V2 ? Math.floor(t * fps) : 0;   // v2: a still grain. Re-rolled over the whole frame it was most of what twinkled in a resting picture
         if (f !== frame) { frame = f; mat.uniforms.uSeed.value = f % 997; }
         mat.uniforms.uAmp.value = (.02 + .035 * (1 - d)) * (coarse ? .75 : 1);   // all but invisible by day (it read as grit in the bright window), a touch at night
         mat.uniforms.uScale.value = renderer.getPixelRatio();   // grain is sized in CSS pixels, whatever the resolution
@@ -5632,7 +5749,7 @@
        picked out at quarter size, blurred twice and added back, so emissive things glow onto what is around them.
      ?dof=0 turns it off. */
   const post = (() => {
-    if (!rich || /[?&]dof=0\b/.test(location.search)) return null;
+    if (!rich || /[?&]dof=0\b/.test(location.search) || V2) return null;   // (v2: occlusion is baked and the lens stays sharp, so no full-screen passes)
     const quad = new T.Mesh(new T.PlaneGeometry(2, 2)); quad.frustumCulled = false;
     const qsc = new T.Scene(); qsc.add(quad); const qcam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
@@ -5781,7 +5898,7 @@
     const tx = still || !pointer.in ? 0 : (pointer.x / innerWidth - .5), ty = still || !pointer.in ? 0 : (pointer.y / innerHeight - .5);
     par.x += (tx - par.x) * .04; par.y += (ty - par.y) * .04;
     // handheld: a slow, slightly irregular drift so the frame never sits dead still (barely there on phones: the frame stays put)
-    const hk = reduce ? 0 : coarse ? .25 : 1;
+    const hk = reduce || (V2 && (coarse || lite)) ? 0 : coarse ? .25 : 1;   // (v2 phones: a drift too small to see still made every edge crawl)
     const hx = hk * (Math.sin(t * .63) * .0045 + Math.sin(t * 1.71 + 1) * .0016);
     const hy = hk * (Math.sin(t * .49 + 2) * .0035 + Math.sin(t * 1.37) * .0012);
     // free look: momentum after a drag, then orbit the shot's target by the reader's yaw / pitch / zoom
@@ -5818,6 +5935,7 @@
     if (t - lastPhone > 20) { phoneScreen.draw(); lastPhone = t; }   // keep the lock-screen clock current
     // day ↔ night
     const d = sky.day;
+    if (v2) frameV2(t, d); else {
     wallMat.color.lerpColors(NIGHT.wall, DAY.wall, d);
     floorMat.color.lerpColors(NIGHT.floor, DAY.floor, d);
     scene.background.lerpColors(NIGHT.bg, DAY.bg, d); scene.fog.color.copy(scene.background);
@@ -5910,28 +6028,177 @@
     rainPane.material.opacity = .62 * Math.min(1, W.rain) * (1 - .35 * d);   // drops on the glass follow the weather, day or night
     rainPane.visible = W.rain > .02;
     if (rainPane.visible && t - lastRain > .06) { rain.draw(reduce ? 0 : t); lastRain = t; }
+    }
     // steam
     { const U = steamPts.uniforms; U.uTime.value = reduce ? 4 : t; U.uOrigin.value.set(MUGX, DY + .105, MUGZ); U.uBoost.value = steamBoost;
       U.uLevel.value = .55 * Math.max(lampLevel, .5 * steamBoost) * (1 - d * .5) * (1 + 1.2 * steamBoost); U.uScale.value = renderer.domElement.height;
       U.uCol.value.setHex(0xe8e4de).lerp(STEAM_WARM, lampLevel * (1 - d) * .6); }
     if (!reduce) figBody.rotation.y = Math.sin(t * .45) * .42;   // turntable sway
     if (tip.classList.contains('on') && pointer.in) tip.style.transform = `translate(${pointer.x + 16}px, ${pointer.y + 18}px)`;
-    if (shadowDirty > 0) { renderer.shadowMap.needsUpdate = spot.shadow.needsUpdate = true; shadowDirty--; }
-    renderLive(t, d);
-    renderer.render(scene, camera);
+    if (v2) { if (shadowDirty > 0) { v2.dirty(true); shadowDirty = 0; } v2.draw(); }
+    else {
+      if (shadowDirty > 0) { renderer.shadowMap.needsUpdate = spot.shadow.needsUpdate = true; shadowDirty--; }
+      renderLive(t, d);
+      renderer.render(scene, camera);
+    }
     if (tumbler) tumbler.draw(camera, lampLevel * power.v, d, spot.position);
     if (post) post.draw(t, d);
     grain.draw(t, d);
+  }
+  /* ---------- the v2 room (scene-v2/scene-v2.js): what it takes over from this file, and its frame ---------- */
+  const V2_MOODS = ['morning', 'afternoon', 'sunset'], moodQ = DEV && sceneQ.get('mood');
+  // which daylight "day" means: the visitor's own clock, as the sky outside follows it (on localhost ?mood= picks one, for review)
+  const v2DayMood = () => { if (V2_MOODS.includes(moodQ)) return moodQ; const h = new Date().getHours() + new Date().getMinutes() / 60; return h < 5 ? 'afternoon' : h < 10.5 ? 'morning' : h < 16.25 ? 'afternoon' : h < 19.5 ? 'sunset' : 'afternoon'; };
+  const v2State = { day: 0, dayMood: 'afternoon', lamp: 0, shut: 0, breeze: 0 };
+  function frameV2(t, d) {
+    const nightK = 1 - d, ddt = Math.min(.1, Math.max(0, t - deskPrevT)); deskPrevT = t; steamBoost = Math.max(0, steamBoost - ddt * .35);
+    stormFlash(t);
+    for (const f of festTick) f(t, nightK);
+    for (const f of deskTick) f(t, ddt);
+    v2State.day = d; if (t - (v2State.at || -99) > 20) { v2State.at = t; v2State.dayMood = v2DayMood(); }
+    v2State.lamp = lampLevel; v2State.shut = (curtainState.k - 1) / 2; v2State.breeze = .3 + breeze.uWind.value * 1.6;
+    v2.frame(t, ddt, v2State);
+    // the room's other lamps, clock and glows
+    const nightLamps = lampLevel * nightK;
+    flampLight.intensity = 1.2 * nightLamps; flampShade.emissiveIntensity = .42 * nightLamps; slampShade.emissiveIntensity = .8 * nightLamps;
+    gFloor.material.opacity = .45 * nightLamps; gSide.material.opacity = .4 * nightLamps;
+    if (t - lastClock > 1) { clockTex.draw(); lastClock = t; }
+    gBulb.material.opacity = .22 * nightLamps; gPhone.material.opacity = .14 * power.v * (1 - d * .6); gLap.material.opacity = .3 * power.v * (1 - d * .6);
+    dust.update(t, nightLamps * .8, d * (1 - v2.cur.over));
+    // weather in front of the view: streaks, snow, fog banks, drops on the glass, birds in fair daylight
+    const wr = Math.min(1, W.rain), heavy = Math.max(0, W.rain - 1) / .35;
+    if (!reduce) { streakTex.t.offset.y = (t * 1.5) % 1; rainOut2.material.map.offset.y = (t * 1.05) % 1; }
+    rainOut.material.opacity = (.34 * wr + .25 * heavy) * (.6 + .4 * nightK); rainOut2.material.opacity = (.24 * wr + .3 * heavy) * (.6 + .4 * nightK); rainOut.visible = rainOut2.visible = wr > .01;
+    snow.visible = W.snow > .01; if (snow.visible) { snowMat.uniforms.uT.value = reduce ? 0 : t; snowMat.uniforms.uO.value = Math.min(1, W.snow) * (.75 + .25 * nightK); }
+    fogBanks.forEach(m => { m.visible = W.fog > .02; m.material.color.lerpColors(V2_FOG_NIGHT, FOG_DAY, d); m.material.opacity = W.fog * m.userData.a * .8; });
+    rainPane.visible = W.rain > .02 && !(winState.open && rainPane.material.opacity < .02);
+    if (!winState.open) rainPane.material.opacity = .62 * wr * (1 - .35 * d);
+    if (rainPane.visible && t - lastRain > .06) { rain.draw(reduce ? 0 : t); lastRain = t; }
+    const fair = d * (1 - .5 * wr) * (1 - .8 * W.storm) * (1 - .6 * W.fog);
+    birds.visible = fair > .02 && !reduce && t >= flock.start;
+    if (birds.visible) {
+      const bx = -flock.dir * 5.5 + flock.dir * flock.speed * (t - flock.start);
+      if (Math.abs(bx) > 5.6) { planFlock(t); flock.start = t + rnd(10, 26); birds.visible = false; }
+      else { birds.position.set(bx, flock.y + flock.rise * (bx / 5.5) + Math.sin(t * .35) * .05, -5.1); birds.scale.x = flock.dir; birdMat.uniforms.uT.value = t; birdMat.uniforms.uO.value = Math.min(1, fair * 1.4) * .8; }
+    }
+  }
+  const V2_FOG_NIGHT = new T.Color(0x232a33);   // no city out there: a night fog over the sea is dark
+  function loadV2() {
+    const free = o => { if (o.parent) o.parent.remove(o); o.traverse(c => { if (c.geometry) c.geometry.dispose(); }); };
+    const empty = (g, keep = []) => g.children.slice().forEach(c => { if (!keep.includes(c)) free(c); });
+    const msg = loader.querySelector('p.msg');
+    const script = window.DeskV2 ? Promise.resolve() : new Promise((ok, no) => { const el = document.createElement('script'); el.src = 'scene-v2/scene-v2.js'; el.onload = ok; el.onerror = () => no(new Error('scene-v2.js')); document.head.appendChild(el); });
+    return script.then(() => window.DeskV2.load({
+      T, renderer, scene, camera, spot, sun, hemi, tvLight, bounce: warm, shade: lowBounce, crt, DZ, W, tier: Q.tier, keep: DEV && sceneQ.has('keepimages'), reduce, touch: touchDev,
+      progress: k => { if (msg && loader.classList.contains('warming')) msg.textContent = `Preparing the 3D desk · ${Math.round(k * 100)}%`; },
+      adopt(N, set) {
+        const at = (o, g) => { g.updateMatrixWorld(true); g.attach(o); return o; };
+        // the old shell and view leave; the weather that falls in front of the view stays
+        const out = new T.Group(); [rainOut, rainOut2, snow, birds, ...fogBanks].forEach(o => out.add(o)); rainOut.position.z = -1.7; rainOut2.position.z = -2.7;
+        V2_SHELL.forEach(o => { if (o !== curtainHot) free(o); }); scene.add(out);
+        put(rainPane, 0, (OY0 + OY1) / 2, DZ - .472); scene.add(rainPane);   // the drops, on the outside of the panes
+        [lampBeam, sunBeam, gMon, gDusk, gNoon, fill, sunBounce, slampLight, caseLight, phoneGlow, ltGlow, desk, plant].forEach(free);
+        scene.fog = null; scene.background = new T.Color(0x07090b);
+        // the television: its own curved tube is the one picture surface, drawn by the site's CRT shader
+        const tubeAt = tvScreenMesh, src = N.CRT_Screen, tube = src.geometry.clone(), uv = tube.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));   // glTF counts v from the top, the site's pictures from the bottom
+        empty(tv, [tvb, vcrPowerKey]); empty(tvb, [tvScreenMesh, tvGlass, tvLed]);
+        [tubeAt, tvGlass].forEach(m => { m.geometry = tube; }); at(N.CRT_TV, tvb); const home = src.position.clone().add(N.CRT_TV.position); src.parent.remove(src);
+        [tubeAt, tvGlass].forEach((m, i) => { m.scale.set(1, 1, 1); m.position.copy(home); m.position.z += .0002 + i * .0012; });
+        tvLed.position.set(.165, .072, .1445);
+        at(N.VCR, tv); v2Door = N.VCR_Door;
+        N.VCR_Display.material.dispose(); N.VCR_Display.material = new T.MeshBasicMaterial({ map: vfd.t, toneMapped: false });
+        { const duv = N.VCR_Display.geometry.attributes.uv; for (let i = 0; i < duv.count; i++) duv.setY(i, 1 - duv.getY(i)); N.VCR_Display.receiveShadow = false; }
+        if (N.VCR_PowerKey) { vcrPowerKey.geometry = N.VCR_PowerKey.geometry.clone().translate(0, 0, .003); vcrPowerKey.material = N.VCR_PowerKey.material; free(N.VCR_PowerKey); }
+        // tapes: the career and project tapes open their sections, the intro tape is the one that plays
+        [[vhsTimeline, N.VHS_career], [vhsWork, N.VHS_projects]].forEach(([g, o]) => { empty(g); g.position.set(o.position.x, o.position.y, o.position.z + DZ); g.rotation.set(0, 0, 0); at(o, g); });
+        { const o = N.VHS_intro, yaw = new T.Euler().setFromQuaternion(o.quaternion, 'YXZ').y; TAPE_HOME.set(o.position.x, o.position.y + .0127, o.position.z + DZ); TAPE_RY = yaw;
+          empty(introTape); introTape.add(o); o.position.set(0, -.0127, 0); o.rotation.set(0, 0, 0); if (tapeParked) parkTape(); }
+        empty(books); books.rotation.set(0, 0, 0); at(N.Books, books);
+        empty(mug); at(N.CoffeeMug, mug);
+        empty(lampHot); lampHot.position.set(-.44, DY, DZ + .1); at(N.DeskLamp, lampHot); modelBulb = null; gBulb.position.set(-.304, 1.082, DZ + .1); gBulb.scale.setScalar(.34);
+        // the window: both casements swing on their own hinges, each with its handle
+        empty(winHot); sashes = [N.Window_Casement_L, N.Window_Casement_R].map(o => at(o, winHot)); at(N.Glass_Fixed, winHot);
+        { const hw = N.Window_Hardware, g = hw.geometry, p = g.attributes.position, ix = g.index.array, part = [[], [], []];
+          for (let i = 0; i < ix.length; i += 3) { const x = (p.getX(ix[i]) + p.getX(ix[i + 1]) + p.getX(ix[i + 2])) / 3; part[Math.abs(x) > .6 ? 2 : x < 0 ? 0 : 1].push(ix[i], ix[i + 1], ix[i + 2]); }
+          part.slice(0, 2).forEach((list, i) => { const m = new T.Mesh(g.clone().setIndex(list), hw.material); m.castShadow = m.receiveShadow = true; m.position.copy(hw.position); hw.parent.add(m); hw.parent.updateMatrixWorld(true); at(m, sashes[i]); });
+          g.setIndex(part[2]); }
+        /* the curtains: each strip of cloth, top to hem, is stretched from its outer edge until its inner edge meets the
+           middle, and comes forward to clear the sill; each ring keeps its shape and slides along the rod */
+        empty(curtainHot);
+        if (N.Curtain_L && N.Curtain_R) {
+          const BANDS = 40, moving = [];
+          [['L', -1.3], ['R', 1.2]].forEach(([side, outer]) => {
+            const g = new T.Group(); g.position.set(0, 0, DZ); curtainHot.add(g); at(N['Curtain_' + side], g); g.updateMatrixWorld(true);
+            const cloth = [], inner = new Array(BANDS + 1).fill(outer), band = y => Math.max(0, Math.min(1, y / 3.14)) * BANDS, sg = Math.sign(-outer);
+            g.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; const p = o.geometry.attributes.position, off = o.getWorldPosition(new T.Vector3()); cloth.push({ o, p, ox: off.x, oy: off.y, base: Float32Array.from({ length: p.count * 3 }, (_, i) => [p.getX, p.getY, p.getZ][i % 3].call(p, (i / 3) | 0)) }); });
+            const rings = cloth.find(c => /Rings/.test(c.o.name)), main = cloth.filter(c => c !== rings);
+            main.forEach(c => { for (let i = 0; i < c.p.count; i++) { const x = c.base[i * 3] + c.ox, b = Math.round(band(c.base[i * 3 + 1] + c.oy)); if (sg * x > sg * inner[b]) inner[b] = x; } });
+            for (let b = 1; b <= BANDS; b++) if (inner[b] === outer) inner[b] = inner[b - 1];
+            for (let n = 0; n < 3; n++) for (let b = 1; b < BANDS; b++) inner[b] = (inner[b - 1] + inner[b] * 2 + inner[b + 1]) / 4;
+            const reach = y => { const b = band(y), i = Math.min(BANDS - 1, b | 0); return (outer + sg * .012) / (outer - (inner[i] + (inner[i + 1] - inner[i]) * (b - i))); };   // how far this height stretches when shut (just past the middle)
+            main.forEach(c => { const k = new Float32Array(c.p.count); for (let i = 0; i < k.length; i++) k[i] = reach(c.base[i * 3 + 1] + c.oy); c.shift = (i, u) => (c.base[i * 3] + c.ox - outer) * (k[i] - 1) * u; moving.push(c); });
+            if (rings) {
+              const xs = [...new Set(Array.from({ length: rings.p.count }, (_, i) => +rings.base[i * 3].toFixed(4)))].sort((a, b) => a - b), cut = [];
+              xs.forEach((x, i) => { if (i && x - xs[i - 1] > .03) cut.push((x + xs[i - 1]) / 2); });
+              const top = reach(3.0), mid = Array.from({ length: cut.length + 1 }, (_, c) => { const r = xs.filter(x => (c === 0 || x > cut[c - 1]) && (c === cut.length || x < cut[c])); return (r[0] + r[r.length - 1]) / 2; });
+              const ring = Float32Array.from({ length: rings.p.count }, (_, i) => mid[cut.filter(c => rings.base[i * 3] > c).length] + rings.ox - outer);
+              rings.shift = (i, u) => ring[i] * (top - 1) * u; moving.push(rings);
+            }
+          });
+          v2Curtains = k => { const u = (k - 1) / 2; moving.forEach(c => { for (let i = 0; i < c.p.count; i++) { c.p.setX(i, c.base[i * 3] + c.shift(i, u)); const y = c.base[i * 3 + 1] + c.oy; c.p.setZ(i, c.base[i * 3 + 2] + u * .085 * Math.min(1, Math.max(0, (2.95 - y) / .4))); } c.p.needsUpdate = true; }); shadowDirty = Math.max(shadowDirty, 1); };
+        }
+        solids = null;
+      },
+    })).then(r => { v2 = r; shadowDirty = 3; if (DEV) Object.assign(window.__desk, { v2: r, Q, setRung }); return r; });
   }
   /* adaptive quality: watch real frame times and trade resolution for smoothness (and back) */
   const maxDpr = Math.min(devicePixelRatio || 1, lite ? 1.5 : 2);
   // capable phones start at 1.75 (inside the 1.5–2 they need to look sharp); the lite scene starts at 1
   let dpr = Math.min(maxDpr, lite ? 1 : 1.75), ftAcc = 0, ftN = 0, lastFrame = 0, dprCeil = maxDpr, fastRuns = 0, settle = 0;
   const minDpr = () => (lite ? .75 : 1);
+  if (Q) dpr = v2Dpr();
   renderer.setPixelRatio(dpr);
+  /* v2: the canvas never exceeds what a level can fill (a 4K window at 1x is four times the pixels of a laptop) */
+  function v2Dpr() { const [t, d] = Q.rungs[Q.i]; return Math.max(.5, Math.min(d, Math.sqrt([1.3e6, 2.4e6, 4.4e6][t] / (innerWidth * innerHeight)))); }
+  lastFit = !!Q;
+  function setRung(i) {
+    const was = Q.tier; Q.i = Math.max(0, Math.min(Q.rungs.length - 1, i)); lite = Q.tier === 0; root.classList.toggle('lite3d', lite);
+    Q.log.push(Q.name + ' ' + Q.rungs[Q.i][1]); fitV2(); if (v2 && Q.tier !== was) v2.quality(Q.tier);
+  }
+  function fitV2() { const d = v2Dpr(); if (Math.abs(d - dpr) > .01) { dpr = d; renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight, false); } }
+  /* One rung at a time, on windows of 90 frames. Down after two slow windows (one, if very slow); a rung that was too slow is
+     not tried again this visit. Up only after ten fast windows, so it settles instead of see-sawing. LOW aims at a steady 30. */
+  const run2 = { ft: 0, n: 0, last: 0, slow: 0, fast: 0, skip: 2, shown: 0, from: 0 };
+  function adaptV2(now, idle) {
+    const R = run2, ft = now - R.last; R.last = now;
+    if (idle || ft > 250) { R.ft = R.n = 0; return; }
+    R.ft += ft; if (++R.n < 90) return;
+    const avg = R.ft / R.n; R.ft = R.n = 0; Q.ms = avg;
+    if (R.skip > 0) { R.skip--; return; }   // the windows after a change hold its own hitch
+    if (Q.fixed) return;
+    const lim = [40, 23.5, 20.5][Q.tier];
+    if (avg > lim) { R.fast = 0; if ((++R.slow >= 2 || avg > lim * 1.6) && Q.i < Q.rungs.length - 1) { R.slow = 0; R.skip = 1; Q.best = Q.i + 1; setRung(Q.i + 1); keep(); } }
+    else { R.slow = 0; if (Q.tier && avg < 17.4 && Q.i > Q.best) { if (++R.fast >= 10) { R.fast = 0; R.skip = 1; setRung(Q.i - 1); keep(); } } else R.fast = 0; }
+    function keep() { try { localStorage.setItem('desk-v2-quality', JSON.stringify({ i: Q.i, n: Q.rungs.length, at: Date.now() })); } catch (e) {} }
+  }
+  /* When nobody has touched anything for a while and nothing is playing, the sea and leaves need no more than 30 frames a
+     second (4 with reduced motion, where only the clock moves). Any touch, key or flight of the camera is back at full rate. */
+  let lastBusy = 0; if (V2) ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll', 'resize', 'deviceorientation'].slice(0, 7).forEach(n => addEventListener(n, () => { lastBusy = performance.now(); }, { passive: true, capture: true }));
+  function v2Gap(now) {
+    if (drag || game.padOn || tvSet.state !== 'IDLE' || G.isTweening(camPos) || G.isTweening(orbit) || G.isTweening(sky) || W.flash > .01 || !loader.classList.contains('gone')) lastBusy = now;
+    Q.idle = now - lastBusy > 6000; return Q.idle ? (reduce ? 250 : 1000 / 30) : lite ? 1000 / 30 : 0;
+  }
+  const perf = DEV && V2 && sceneQ.get('perf') === '1' ? $('body').appendChild(Object.assign(document.createElement('pre'), { id: 'perf', style: 'position:fixed;left:8px;top:calc(76px + env(safe-area-inset-top));z-index:99;margin:0;padding:6px 8px;font:11px/1.35 monospace;color:#fff;background:rgba(0,0,0,.72);border-radius:6px;pointer-events:none;white-space:pre-wrap;max-width:80vw' })) : null;
+  function showPerf(now) {
+    run2.shown++; if (now - run2.from < 1000) return;
+    Q.fps = run2.shown * 1000 / (now - run2.from); run2.shown = 0; run2.from = now;
+    if (perf) perf.textContent = `${Q.name}${Q.idle ? ' (idle)' : ''} · ${Q.fps.toFixed(0)} fps · ${renderer.domElement.width}×${renderer.domElement.height} (${dpr.toFixed(2)}x of ${devicePixelRatio}x)\nMSAA ${Q.samples}x · ${Q.why}\n${v2.stats.calls} calls · ${renderer.info.memory.textures} textures · ${v2.stats.texMB} MB\n${Q.gpu.slice(0, 60)} · ${Q.cores} cores\nready in ${(v2.stats.readyMs / 1000).toFixed(1)}s · ${Q.log.join(' → ') || 'no level change'}`;
+  }
   /* lite scene: hide the lights that only add subtle bounce, use cheaper shadows; materials recompile for the new light count */
   function applyLite() {
     lite = true; root.classList.add('lite3d');
+    if (V2) { setRung(Math.max(Q.i, Q.first(0))); return; }
     [wallMat, floorMat, woodMat, bookMat].forEach(m => { m.normalMap = null; });   // the generated relief is the first thing a weak GPU can do without
     [lowBounce, flampLight, slampLight, sunBounce].forEach(l => { l.visible = false; });
     renderer.shadowMap.type = T.PCFShadowMap;
@@ -5966,8 +6233,16 @@
       if (next !== dpr) { dpr = next; settle = touchDev ? 1 : 0; renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight, false); }
     }
   }
+  function loopV2(now) {
+    requestAnimationFrame(loopV2);
+    if (paused || cityActive || document.hidden || failed3d || !v2) { run2.last = now; return; }
+    const gap = v2Gap(now); if (gap && now - (run2.drawn || 0) < gap - 5) return;
+    run2.drawn = now; render(); adaptV2(now, Q.idle); showPerf(now);
+    if (glChecks < 900 && (++glChecks % 30 === 0)) checkShaders();
+  }
   function loop(now) {
-    if (!paused && !cityActive && !document.hidden && !failed3d) {
+    if (V2) return loopV2(now || performance.now());
+    if (!paused && !cityActive && !document.hidden && !failed3d && !(V2 && !v2)) {
       render(); adapt(now || performance.now());
       if (glChecks < 900 && (++glChecks % 30 === 0)) checkShaders();   // models and festival props compile late: check every 30 frames for the first ~15 s
     }
@@ -6011,8 +6286,8 @@
     coordinateDecimals: 2, cacheMaxAgeHours: 6, forecastUrl: 'https://api.open-meteo.com/v1/forecast',
     reverseGeocodeUrl: 'https://api.bigdatacloud.net/data/reverse-geocode-client',
   }, window.DESK_WEATHER_CONFIG || {});
-  const wxQ = new URLSearchParams(location.search);
-  const WX_MOCK = wxQ.get('wxmock'), WX_GEO_TEST = wxQ.get('wxgeo'), WX_FAIL = wxQ.has('wxfail');   // test hooks (never used unless in the URL)
+  const wxQ = new URLSearchParams(DEV ? location.search : '');
+  const WX_MOCK = wxQ.get('wxmock'), WX_GEO_TEST = wxQ.get('wxgeo'), WX_FAIL = wxQ.has('wxfail');   // test hooks, localhost only
   const ICONS = {
     sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.5 1.5M17 17l1.5 1.5M5.5 18.5L7 17M17 7l1.5-1.5"/>',
     moon: '<path d="M19 14.6A7.2 7.2 0 0 1 9.4 5a7.2 7.2 0 1 0 9.6 9.6z"/>',
@@ -6329,7 +6604,7 @@
     focus,
     setPaused(p) { paused = p; },
   };
-  window.__desk = { render, go, focus, scene, camera, shot, view, sky, orbit, renderer, models, tvb, spot, lens, hot, pick, tvSet, tvClick, introTape: () => introTape, crt, W, wx, mockWeather: (k, instant) => { accept(Object.assign({ tz: 'UTC' }, MOCKS[k]), 'Test city', 'mock'); if (instant) applyScene(wx.rec, true); }, flashNow: () => { flashT = clock.getElapsedTime(); }, pinTrain(x, dir = 1, cars = 5) { trainPinned = x; if (x !== null) { trainRun.dir = -dir; planTrain(0); trainRun.dir = dir; trainRun.cars = cars; trainRun.len = cars * (CAR_L + CAR_GAP); train.count = cars; tailL.position.x = -(trainRun.len - CAR_L / 2) - .004; spill.scale.x = trainRun.len; spill.position.x = -(trainRun.len - CAR_L) / 2; } }, get lim() { return LIM; } }; // for testing
+  if (DEV) window.__desk = { render, go, focus, scene, camera, shot, view, sky, orbit, renderer, models, tvb, spot, lens, hot, pick, tvSet, tvClick, introTape: () => introTape, crt, W, wx, mockWeather: (k, instant) => { accept(Object.assign({ tz: 'UTC' }, MOCKS[k]), 'Test city', 'mock'); if (instant) applyScene(wx.rec, true); }, flashNow: () => { flashT = clock.getElapsedTime(); }, pinTrain(x, dir = 1, cars = 5) { trainPinned = x; if (x !== null) { trainRun.dir = -dir; planTrain(0); trainRun.dir = dir; trainRun.cars = cars; trainRun.len = cars * (CAR_L + CAR_GAP); train.count = cars; tailL.position.x = -(trainRun.len - CAR_L / 2) - .004; spill.scale.x = trainRun.len; spill.position.x = -(trainRun.len - CAR_L) / 2; } }, get lim() { return LIM; } }; // for testing
 
   /* ---------- high-quality tier: scanned PBR surfaces (Poly Haven, CC0) ----------
      Desktops and other capable non-touch devices swap the painted canvas textures on the floor, desk and walls
@@ -6382,6 +6657,7 @@
   }
 
   if (lite) applyLite();
+  else if (V2) { /* the v2 surfaces come with its models */ }
   else if (hq) setTimeout(upgradeRealism, 1200);   // after the first frames, so the start isn't slower
   else if (texTier) setTimeout(scanSurfaces, 2500);   // phones and tablets: the smaller scans, a little later still
   resize();
@@ -6395,6 +6671,21 @@
      On some laptops (Intel graphics on Windows) that takes 10–20 s and blocks the page. Doing it here, behind a
      message, keeps the opening and the camera move smooth, and the start guard doesn't take it for a hang.
      The browser keeps the compiled shaders, so the next visit is much quicker. */
+  /* v2: its files first, then its shaders side by side. If anything it needs is missing, or takes too long, the page
+     reopens on the original room, so a visitor never waits on a broken one. */
+  const goV2 = async done => {
+    restartGuard(75000);
+    try {
+      await Promise.race([loadV2(), new Promise((_, no) => setTimeout(() => no(new Error('took too long')), 60000))]);
+      if (failed3d) return;
+      frameV2(clock.getElapsedTime(), sky.day);   // the mood's lights and reflections first: a shader built without them would be built again on the first frame
+      await v2.warm(); grain.compile(); if (tumbler) tumbler.compile(camera); render();
+    } catch (e) {
+      console.warn('scene v2 could not start, opening the original room:', e && e.message || e);
+      clearTimeout(startT); sceneQ.set('v2failed', '1'); location.replace(location.pathname + '?' + sceneQ + location.hash); return;
+    }
+    restartGuard(15000); loader.classList.remove('warming'); done();
+  };
   function warmShaders() {
     return new Promise(done => {
       const msg = loader.querySelector('p.msg');
@@ -6404,6 +6695,7 @@
       let ran = false;
       const go = () => {
         if (ran) return; ran = true;
+        if (V2) return goV2(done);
         try {
           renderer.compile(scene, camera); grain.compile(); if (tumbler) tumbler.compile(camera); if (post) post.compile();
           renderer.shadowMap.needsUpdate = spot.shadow.needsUpdate = true; render();   // one frame behind the loader builds what compile() can't reach: the shadow passes and the TV's screens
@@ -6420,7 +6712,9 @@
     fontTex.forEach(s => s.draw(0)); // redraw text now that fonts are in
     if (!mode3d) { requestAnimationFrame(loop); loader.classList.add('gone'); lampLevel = 1; power.v = 1; applyPower(); setTextMode(true); body.classList.add('ready'); return; }
     // with the city opening, prepare once it has ended (the screen is dark then); otherwise straight away
-    (cityDone || Promise.resolve()).then(() => failed3d ? null : warmShaders().then(() => {
+    (cityDone || Promise.resolve()).then(() => {
+      if (!failed3d) restartGuard(30000);   // the guard counts from here: one left over from the opening could fire before the shaders began
+    }).then(() => failed3d ? null : warmShaders().then(() => {
       if (failed3d) return;
       requestAnimationFrame(loop);
       startLive(); intro(!!cityDone);
